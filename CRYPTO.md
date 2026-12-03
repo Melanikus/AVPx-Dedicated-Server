@@ -419,7 +419,7 @@ only, never an id or a fingerprint. The approved list holds the id, the fingerpr
 
 ## 7. The sealed control channel (game and relay)
 
-Every control message of PROTOCOL.md (the 64-byte HOST_OPEN, JOIN, hellos and the rest, types 1 to 15) now travels sealed:
+Every control message of PROTOCOL.md (the 64-byte HOST_OPEN, JOIN, hellos and the rest, types 1 to 15) now travels sealed, and so does type 16, PASSWORD, which never travels any other way:
 
 | Bytes | Field |
 |---|---|
@@ -439,6 +439,14 @@ Every control message of PROTOCOL.md (the 64-byte HOST_OPEN, JOIN, hellos and th
 - **The relay still never answers anything that fails its tag,** and counts it.
 - **On a joiner's port, a version 2 relay passes on only three things:** sealed game datagrams (`AVPG`, at least 28 bytes, which is section 9's overhead, and at most the relay's 1,500), handshake B's datagrams (`AVPE`, exactly 1,200 bytes: section 8), and sealed hellos. Anything else is dropped, counted and never answered (refusal 19): no plaintext, ever (section 9).
 - **How long a session lasts** (section 17): while something holds it (a host's session while its game is open; a joiner's session while either end of its port is in use), or otherwise 60 s after the last message that opened under it. A joiner's session goes quiet after READY, but it's still needed for a sealed hello if its NAT moves it, so being held counts. A session nothing holds must end, or a busy relay would fill its table in a day. And never past 24 hours, 2^32 messages, or 65,536 failed tags.
+- **A relay's password** (added 2026-12-02: a server for friends only). A relay whose settings hold one asks every session for it before that session may host or join:
+  - The game sends PASSWORD (PROTOCOL.md section 2, type 16) on the control port. The relay hands it to a thread of its own, since PBKDF2 at the relay's rounds is about half a second of one core, which the relay's one thread can't wait for, and takes the verdict at its next turn, about once a second.
+  - Right, and the session may host and join. Wrong, and the session ends (refusal 24). Until then its HOST_OPEN and JOIN are dropped (refusal 25), and the game's own retries carry them once the check is done. One guess a session: the game sends PASSWORD again before each retry, in case one was lost, and every one after the first is dropped (refusal 27), the session kept.
+  - Nothing of it is ever answered, so a wrong password looks like any other refusal. Every guess costs the same work, and the two hashes are compared in the same time whatever they hold.
+  - The relay keeps only the password's salt (16 random bytes), its rounds (100,000 to 10,000,000; the tool makes 600,000) and its PBKDF2-HMAC-SHA256 hash, made on the relay's machine by `java/tools/MakeRelayPassword.java`: never the password. A password is 12 to 52 printable ASCII characters, one byte each, so the game, the tool and the relay hash the same bytes; at least 12, because it's the only wall a friends-only server has.
+  - Guessing is limited (section 17). Wrong guesses: 3 a minute from one address, and from one key (a right one is given back, so friends behind one router all come in). Every guess: 1 a second from everyone, 4 at once, and at most 8 waiting for their check. Past any of them the session ends (refusal 26), so another guess costs a whole handshake A. A key over its own limit is named in the log by its alias on that server; one that met an address's or everyone's limit isn't, as a fair friend can.
+  - If a check ever throws (nothing the settings take can make one), the server writes one line and stops, for systemd to start it again, rather than turning every player away unseen.
+  - `GET /v1/relay-keys` says `"password": 1` for such a relay (section 12.1), so the game asks the player for it before it joins.
 
 ## 8. Handshake B: a joiner and its host, end to end (pattern pqXX, hybrid)
 
@@ -576,7 +584,7 @@ So a hijacked DNS name or certificate can't feed the game false relays.
 ### 12.1 Until the relays directory exists: each relay's keys from the list, held to its id (the interim, decided 2026-11-09)
 
 The relays directory above isn't built yet. Until it is, a game gets a relay's two static public keys this way, and no other:
-- **The list gives them, one relay at a time:** `GET /v1/relay-keys?region=<region>` answers `{"region", "p384", "mlkem"}`. `p384` is the relay's static P-384 key, 194 hex digits (the 97-byte point, 0x04 then X and Y); `mlkem` is its static ML-KEM-1024 encapsulation key, 3,136 hex digits (1,568 bytes); small letters both. The query has two forms: `region=` and a region, and nothing else; or no query at all, which answers for the relay this same server runs (12.2: a servers.cfg line names no region). Anything else is `400`. A region the list doesn't know, a version 1 relay (one with no static keys), or a server with no version 2 relay of its own, is `404`. Asking is limited per address as `GET /v1/relays` is, the answer is at most 4 KB (its worst case is in a test), and the list's log keeps counts only, never who asked for what. PROTOCOL.md section 4 gets its row when the list's code serves it. `GET /v1/relays` stays as it is: the picker needs no keys, since a version 2 relay is timed by A0 and A0' (5.1 point 11), and only the relay a game will use needs its keys, for A1.
+- **The list gives them, one relay at a time:** `GET /v1/relay-keys?region=<region>` answers `{"region", "p384", "mlkem"}`, and `"password": 1` after them for a relay that asks every player for its password (section 7); one that doesn't has no `"password"` at all, so its answer is the one it always was (the list's JSON has no true or false). `p384` is the relay's static P-384 key, 194 hex digits (the 97-byte point, 0x04 then X and Y); `mlkem` is its static ML-KEM-1024 encapsulation key, 3,136 hex digits (1,568 bytes); small letters both. The query has two forms: `region=` and a region, and nothing else; or no query at all, which answers for the relay this same server runs (12.2: a servers.cfg line names no region). Anything else is `400`. A region the list doesn't know, a version 1 relay (one with no static keys), or a server with no version 2 relay of its own, is `404`. Asking is limited per address as `GET /v1/relays` is, the answer is at most 4 KB (its worst case is in a test), and the list's log keeps counts only, never who asked for what. PROTOCOL.md section 4 gets its row when the list's code serves it. `GET /v1/relays` stays as it is: the picker needs no keys, since a version 2 relay is timed by A0 and A0' (5.1 point 11), and only the relay a game will use needs its keys, for A1.
 - **The game holds them to an id it already has.** A relay's id is the whole `SHA-384("AVPX relay keys v2" || the p384 bytes || the mlkem bytes)`, written as 96 hex digits. The game's settings, under `-dev` only, name one for each region it may use: `relaykey=<region>:<id>`. The game checks the keys against it before A1. Keys that don't give it, or a region with none named, and that relay isn't used at all: nothing is sent to it, there's no going back to version 1 for it, and no going on without the check.
 - **Why the id, and not the keys, in the setting:** 3,330 hex digits are a settings line nobody can check by eye; 96 can be, and are copied as MakeRelayKeys prints them. The first choice that day was the id's first 16 bytes, which can be read aloud; the whole id replaced it the same day, because the game, a machine, is what compares it (section 8). The way to the list is HTTPS that Windows checks (the game's relay_list.cpp), with no pin of its own, so a certificate wrongly given out for the list's name would get past it. The id is what makes the keys this relay's, even then, and even if the list's machine lies.
 - **When the directory lands,** it takes the setting's place. A relay's id is made the same way, so the same setting can be checked against it.
@@ -682,6 +690,10 @@ Each refusal is dropped and counted. The relay answers none of them. The game sh
 21. Handshake B's `nJ` in B5 doesn't match the joiner's commitment in B1 (5.1 point 19): the host ends the handshake.
 22. Handshake A's player isn't approved: the id of A1's `s` isn't in the approved set (section 6). Nothing is kept, and nothing answered. The game learns its state from the list, not from this.
 23. Handshake A's `s` isn't two keys: its P-384 key isn't on the curve, or is the point at infinity, or its ML-KEM key fails FIPS 203's encapsulation key check (5.1 point 21).
+24. A wrong password, on a relay that asks for one (section 7): the session ends at the turn its check is taken.
+25. A HOST_OPEN or JOIN before the session's password is right, on a relay that asks for one: dropped, the session kept. The game's retries carry it once the check is done.
+26. A password guess over a limit (section 17: one address's, one key's, everyone's, or the checks' queue full): the session ends. Only a key over its own limit is named in the log, by its alias.
+27. A PASSWORD the relay won't take: to a relay with no password, not a well-formed one (PROTOCOL.md section 2), a second in one session, or anywhere but the control port. Dropped, the session kept.
 
 ## 17. Every timer and limit
 
@@ -712,7 +724,13 @@ Each refusal is dropped and counted. The relay answers none of them. The game sh
 | Sessions, one network | 256 (added 2026-12-02, for an open relay: a rented block of 256 addresses gets four homes' worth) |
 | Sessions, one key | 8, from anywhere, counted once A1's reading proves the key (added 2026-12-02) |
 | A session nothing holds | 60 s after the last message that opened under it (section 7 says what holds one); and one nothing has held 15 s after A3 ends then, whatever it sends (added 2026-12-02) |
-| A key named in the log | only by its alias on that server (HMAC-SHA-384 of the id with the server's own aliasKey, 16 bytes), only for a cap a fair player doesn't trip (sessions of one key), each cap and alias once, at most 20 a minute (added 2026-12-02) |
+| A key named in the log | only by its alias on that server (HMAC-SHA-384 of the id with the server's own aliasKey, 16 bytes), only for a cap a fair player doesn't trip (sessions of one key; wrong password guesses of one key), each cap and alias once, at most 20 a minute (added 2026-12-02) |
+| A relay's password | 12 to 52 printable ASCII characters; kept as a 16-byte salt, 100,000 to 10,000,000 PBKDF2-HMAC-SHA256 rounds (the tool makes 600,000) and the 32-byte hash (section 7) |
+| Password guesses | one a session (refusal 27 after it) |
+| Wrong password guesses, one address | 3 a minute, 3 at once; a right one is given back |
+| Wrong password guesses, one key | 3 a minute, 3 at once; a right one is given back |
+| Password guesses, everyone | 1 a second, 4 at once, right or wrong |
+| Password guesses waiting for their check | 8 |
 | A session | 2^32 datagrams each way, or 24 hours |
 | Replay window | 1,024 datagrams |
 | Failed tags before a session ends | 65,536 |

@@ -38,7 +38,7 @@ Follow deploy/README.md for the machine: the users (`avpx` runs the server, `avp
 2. **The relay's static keys:** `java -cp avpx-smoke.jar avpx.tools.MakeRelayKeys`, on the machine itself, so the secret is never anywhere else.
    - It prints three parts: the SECRET `staticKeys` block, which goes in `/etc/avpx/settings.json` and nowhere else; the PUBLIC keys; and the relay's **ID**, 96 hex digits.
    - The ID is public, and it's what the game checks the relay's keys against.
-3. **The settings:** `/etc/avpx/settings.json`, as `deploy/settings.example.json` shows, with `"protocol": 2`, your `staticKeys`, your region's name, and `"accessFolder": "/var/lib/avpx"`. The pass key is a secret too: `openssl rand -hex 32`, made on the machine.
+3. **The settings:** `/etc/avpx/settings.json`, as `deploy/settings.example.json` shows, with `"protocol": 2`, your `staticKeys`, your region's name, and `"accessFolder": "/var/lib/avpx"`. The pass key is a secret too: `openssl rand -hex 32`, made on the machine. For a server only your friends may use, add a password: deploy/README.md, section 7.
 4. **Check it:** `java -jar avpx-smoke.jar --installed`. It's healthy when no line says FAIL, the last line is `<n> passed, 0 failed`, and its exit code is 0. It prints the relay's ID as the list gives it: that must be step 2's.
 5. **Your servers.cfg line** (the game's issue #175, the owner's rulings of 2026-11-10): the game's whole list of servers is one file, `servers.cfg`, beside its `bin` folder, with one short line a server:
 

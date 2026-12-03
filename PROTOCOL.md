@@ -75,13 +75,16 @@ Every message is exactly **64 bytes**, questions and answers alike, so the relay
 | 13 | COOKIE | relay to the asker | the cookie | | | | |
 | 14 | ECHO | anyone to control | 16 bytes the asker chose | | | the asker's count | |
 | 15 | ECHO_BACK | relay to the asker | the same 16 bytes | | | the same count | |
+| 16 | PASSWORD | game to control, only inside version 2's sealed channel | bytes 8 to 59 hold the password (below) | | | | |
 
 **What happens to other packets:**
-- The relay answers only the types a game sends it (1, 3, 5, 6, 9, 10 and 14). Any other type sent to it is dropped.
+- The relay answers only the types a game sends it (1, 3, 5, 6, 9, 10 and 14). Any other type sent to it is dropped. Type 16, PASSWORD, is never answered at all: it's version 2's, sealed (below).
 - On a joiner's port, any packet from its bound host or joiner that isn't a hello is game traffic, and is passed on.
 - On a joiner's port, a hello from a new address with the right secret moves that end there: its NAT gave it a new port.
 - Anything from anyone else is dropped.
 - A game packet is at most 1,500 bytes; a bigger one is dropped.
+
+**16, PASSWORD (version 2 only; added 2026-12-02).** A relay whose settings hold a password (a server for friends only: CRYPTO.md section 7) asks every session for it, before that session's HOST_OPEN or JOIN. The game sends it to the control port, inside the sealed channel, never in plaintext: a relay reading version 1 drops it as an unknown type. Bytes 8 to 59 are one field here: the password as typed, 1 to 52 printable ASCII characters (32 to 126) from byte 8, then 0 in every byte to 63 (bytes 6 and 7 are 0, as always). A relay's password is 12 to 52 characters, so a game sends none shorter. The relay never answers it, right or wrong (CRYPTO.md section 16, refusals 24 to 27).
 
 ### Round trips: choosing a relay
 
@@ -123,7 +126,7 @@ Every call is HTTPS with TLS 1.2 or newer, and the server sends HSTS. The server
 | Call | Body | Answer |
 |---|---|---|
 | `GET /v1/relays` | none | `200 {"relays": [{"region", "host", "port"}]}`, at most 16 relays |
-| `GET /v1/relay-keys?region=R` | none | `200 {"region", "p384", "mlkem"}`: a version 2 relay's static public keys (CRYPTO.md section 12.1); `400` for any other query, or a body; `404` if the list has no version 2 relay in that region; `405` for any other method |
+| `GET /v1/relay-keys?region=R` | none | `200 {"region", "p384", "mlkem"}`: a version 2 relay's static public keys (CRYPTO.md section 12.1), then `"password": 1` if that relay asks every player for its password (left out if it doesn't: CRYPTO.md section 7); `400` for any other query, or a body; `404` if the list has no version 2 relay in that region; `405` for any other method |
 | `GET /v1/relay-keys`, no query | none | `200 {"region", "p384", "mlkem"}` as above, for the relay this same server runs: a game with only a servers.cfg line knows the address, not the region (CRYPTO.md section 12.2); `400` with a body; `404` if this server runs no version 2 relay; `405` for any other method |
 | `POST /v1/games` | `{"region", "code", "pass", "passTime", "name", "level", "mode", "gameStyle", "levelNumber", "coopLobby", "players", "maxPlayers", "version", "id", "hostMs"}`, with `id` for a version-2 game and only for one | `201 {"owner"}`; `403` for a pass that isn't good; `409` if that game is listed already; `503` if the list is full |
 | `PUT /v1/games` | `{"owner"}` and all of POST's fields | `204`, no body; `403` for a pass that isn't good, the wrong owner, or an id other than the one it was listed with; `404` if that game isn't listed |
@@ -158,7 +161,7 @@ Any other status, and every `{"error"}` answer, means the call didn't work. The 
 - **seconds:** how long the game has been listed, 0 to 31,536,000 (a year); a game listed longer still says a year.
 
 **What a reader can hold the answer to:**
-- **Its size:** an answer to `GET /v1/games` is at most 56 KB. The worst case, 100 version-2 games (each with an id) with every text at its longest and made of the characters JSON writes as two, and every number at its longest, is 51,511 bytes; `&code=` answers less. The list's own test counts it again from the code whenever it changes (ListTest). An answer to `GET /v1/relays` is at most 4 KB (worst case, 16 relays: 1,868 bytes), and one to `GET /v1/relay-keys` at most 4 KB too (worst case, a 16-character region: 3,380 bytes). A reader can refuse anything bigger.
+- **Its size:** an answer to `GET /v1/games` is at most 56 KB. The worst case, 100 version-2 games (each with an id) with every text at its longest and made of the characters JSON writes as two, and every number at its longest, is 51,511 bytes; `&code=` answers less. The list's own test counts it again from the code whenever it changes (ListTest). An answer to `GET /v1/relays` is at most 4 KB (worst case, 16 relays: 1,868 bytes), and one to `GET /v1/relay-keys` at most 4 KB too (worst case, a 16-character region and `"password": 1`: 3,393 bytes). A reader can refuse anything bigger.
 - **Its escapes:** every text is printable ASCII, and for those JSON writes only two escapes, `\"` and `\\`. A reader can refuse any other escape (`\u`, `\n`, `\/` and the rest). The server's tests check both of these.
 
 **Heartbeat and expiry:** a listing lives 45 s after its last good `POST` or `PUT`. A host `PUT`s every 15 s with its newest pass. A pass is good for 60 s, so a listing outlives its room by at most 105 s, and a joiner who tries it meanwhile gets `REFUSED` (reason 1).

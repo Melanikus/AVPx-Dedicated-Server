@@ -640,7 +640,7 @@ These are the keys nyc3 had that day. If its list key is ever made again, its li
   - **the check code** (5.1 point 19): it's for people to compare, and the models take the listing as honest. B1's commitment and B4's and B5's 32 bytes travel in the model as they do on the wire, but no query is about the code. Why the commitment stops grinding is argued in 5.1 point 19, not proved here;
   - **a downgrade:** there's one suite and one protocol name for each handshake, so there's nothing to downgrade to within version 2. Version 1, in the clear, never goes in the wild (SERVER-BLOCKERS.md, item 1);
   - counters, replay windows, epochs and fragments: the Java tests and the test vectors hold the code to those.
-- **Who:** I (Third) write the models; Primary reads them line by line against the Java code, and the fresh reviewer reads them against this file.
+- **Who:** every change to a model is reviewed by someone other than its author before it merges, line by line against the Java code and against this file.
 - **The limit:** ProVerif proves the pattern, not our code. The code is held to the pattern by the test vectors (section 15) and the tests in section 13.
 
 **An open relay (added 2026-12-02):**

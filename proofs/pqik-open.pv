@@ -1,46 +1,66 @@
 (* Handshake A of CRYPTO.md on an OPEN relay: pattern pqIK, hybrid (ECDH P-384 and ML-KEM-1024), as a ProVerif model. Written 2026-12-02
-   by Melanikus for AVPx Dedicated Server, from pqik.pv (the same handshake on a relay that approves players), for an open relay: one
-   that takes the key each player's game sends by itself, unless its ban list names it, with its per-server alias and its optional
-   password.
+   for AVPx Dedicated Server, from pqik.pv (the same handshake on a relay that approves players), for an open relay: one that lets in
+   anyone its ban list doesn't name, with its per-server alias and its optional password. Modified 2026-12-03 for AVPx Dedicated Server,
+   version 118: the game's keys in A1 made fresh for each handshake, and the player's ID for that server sent sealed as the game's first
+   message, which is what the ban list names now.
 
    WHAT CHANGES FROM pqik.pv, and only this (every other line is pqik.pv's, step for step as CRYPTO.md sections 5, 5.1 and 6 write it):
    - NO APPROVAL. pqik.pv's relay takes only the keys in its table "approved", and the attacker held one approved key (a tester gone bad).
-     Here the relay takes any key at all, so the attacker may finish A1 to A3 with as many keys as it likes, made by itself: every query
-     is about the honest player among any number of strangers.
-   - THE BAN LIST, in place of approval (CRYPTO.md section 6, check 2; java/src/avpx/v2/OpenApprovals.java): right after s opens and
-     before ss, the relay refuses a key its ban list names (refusal 22), by the key itself or by its alias on this relay (alias, keyed with
-     the relay's own private aliasKey, HMAC-SHA-384 cut to 16 bytes: as a keyed one-way function). Two banned players, whose keys the
-     attacker holds: one banned by key (bdh, bkem), one by alias (b2dh, b2kem). A ban made while a player plays (the relay's next turn
-     ends their sessions) is the relay's own bookkeeping, as a revoke is in pqik.pv, and the Java tests hold it.
-   - THE PASSWORD (CRYPTO.md section 7): after A3, the game sends the server's password in a sealed control message under
-     its session key (nonce n1, as the next message), and the relay compares it with what its settings hold. The settings hold only a
-     salted slow hash (PBKDF2-HMAC-SHA256), here a one-way function slow(password, salt), never given to the attacker: a stolen settings
-     file is out of this model, and is what the salt and the slow hash are for. A relay that finds the password right answers under its
-     own session key; a wrong one is refused. The attacker may send the relay all the guesses it likes in its own sessions: that's
-     guessing online, which the relay's limits hold (CRYPTO.md section 17), not this model.
+     Here the relay lets anyone in, so the attacker may finish A1 to A3 as often as it likes: every query is about the honest player among
+     any number of strangers.
+   - FRESH KEYS IN A1 (version 118). The game's two "static" keys, sealed in A1's s, are made new for each handshake and thrown away after
+     it, so they name nobody: A2 encapsulates to them and A3 confirms them exactly as before, but no relay can tell two sessions of one
+     player apart by them. pqik.pv's lasting keys of the honest player are gone with them.
+   - THE PLAYER'S ID (version 118; CRYPTO.md section 7, control message PLAYER_ID, type 17). The game's first sealed message after A3 is
+     its ID for that server: HMAC-SHA-384 keyed with the PC's install id (16 bytes the operating system keeps), of the fingerprint of the
+     servers.cfg line the game chose. Here pidOf(install id, fingerprint), a keyed one-way function. The fingerprint is the line's, which
+     the game holds in its own file and checks the relay's keys against before A1; here fpOf(the relay's two public keys), a one-way
+     function anyone can work out. So the game works its ID out from the line it chose, never from anything a relay sends, and sends it
+     only after A2 has shown that the relay holds that line's keys.
+   - THE BAN LIST, in place of approval (java/src/avpx/v2/OpenApprovals.java): the ID, once it opens, against the ban list, by the ID
+     itself or by its alias on this relay (alias, keyed with the relay's own private aliasKey, HMAC-SHA-384 cut to 16 bytes: a keyed
+     one-way function). A banned ID ends the session (refusal 22), and nothing the game sends counts before its ID (refusal 28). Two
+     banned players, whose install ids the attacker holds (public names): one banned by its ID, the other by its alias. An ID is a name a
+     game claims, not a proof: a banned player may claim another, as before 118 it could make a new key. What the ban promises is that
+     the ID it names never gets in. A ban made while a player plays (the relay's next turn ends their sessions) is the relay's own
+     bookkeeping, as a revoke is in pqik.pv, and the Java tests hold it.
+   - THE PASSWORD (CRYPTO.md section 7): after the ID, the game sends the server's password in a sealed control message under its session
+     key, and the relay compares it with what its settings hold. The settings hold only a salted slow hash (PBKDF2-HMAC-SHA256), here a
+     one-way function slow(password, salt), never given to the attacker: a stolen settings file is out of this model, and is what the salt
+     and the slow hash are for. A relay that finds the password right answers under its own session key; a wrong one is refused. The
+     attacker may send the relay all the guesses it likes in its own sessions: that's guessing online, which the relay's limits hold
+     (CRYPTO.md section 17), not this model.
+   - A RELAY OF THE ATTACKER'S OWN. The honest player also plays on a second server, whose keys the attacker holds (a hostile operator),
+     with the same install id. That relay is sent the player's ID for its own line, and the queries say it can't make the one for ours
+     from it. (The game's last sealed message there, and its password, are the attacker's own: nothing of ours.)
 
    THE QUERIES (proofs/run.sh runs each in a group of its own, and says what each must give):
-   1. secrecy: the attacker never learns what the honest player sends under its session key, even when every static key, the relay's
-      and the player's, is given away after the sessions end (phase 1): forward secrecy, as pqik.pv's query 1;
-   2. the relay, to the game, injective: as pqik.pv's query 2. The honest player only ever finishes with the real relay;
-   3. the game, to the relay, injective: as pqik.pv's query 3. Whenever the relay takes a session as the honest player's, the honest
-      player made it, once. With no approval to hide behind, this is what says a stranger can't pass for a player: no key of its own,
-      however many it makes, gets it taken as the honest player;
-   4. a key the ban list names is never taken: the relay never finishes a session as bdh's;
-   5. a key whose alias the ban list names is never taken: never as b2dh's;
+   1. secrecy: the attacker never learns what the honest player sends the honest relay under its session key (after its ID and the
+      password), even when the relay's static keys are given away after the sessions end (phase 1): forward secrecy, as pqik.pv's query 1;
+   2. the relay, to the game, injective: as pqik.pv's query 2. Whenever the honest player finishes a handshake with the honest relay's
+      keys, that relay made it, once;
+   3. the player's ID for the honest relay never reaches the attacker, though the attacker runs a relay of its own that the player plays
+      on too (and so gets the player's ID for that one), and is given the honest relay's static keys after the sessions (phase 1);
+   4. an ID the ban list names is never taken: the relay never takes a session as the first banned player's;
+   5. an ID whose alias the ban list names is never taken: never as the second's;
    6. the password is a weak secret (ProVerif's weaksecret, run.sh's group pqik-open-w, its line switched on there only): an attacker
       who has watched and played as it likes can't tell, offline, the password from a wrong guess. Not even the password's hash travels,
       so there's nothing to test a dictionary against. ProVerif proves it as an equivalence, so it runs alone (its manual, 2.05: a script
       with weaksecret can't also have a query), and with no phase 1 (weaksecret is a phase of its own after the play).
+   pqik.pv's query 3, the honest player authenticated to the relay by its keys, has no place here: the keys are fresh and name nobody,
+   and the ID is a name a game claims (above).
 
    THE BROKEN HALVES: as in pqik.pv, the lines marked LEAKDH and LEAKKEM are comments here, and proofs/run.sh makes copies with them on.
    Either alone must keep queries 1 to 3 and 6 true; both together make them fail (6 then "cannot be proved": ProVerif never says an
    equivalence is false). Queries 4 and 5 hold in every variant, broken or not: a ban is the relay's own check, whatever the attacker
    knows; their own positive control is run.sh's "unbanned" variant, with the ban lines (BAN) taken out, where both must be false.
 
-   WHAT IS NOT MODELLED: everything pqik.pv's header lists (the cookie round, the fingerprint, refusal 23, counters and fragments, A3's
-   stand-in, identity hiding), for the same reasons; the caps of section 17 (how many of anything), held by the Java tests; and the game
-   step past the password (HOST_OPEN, JOIN), which is handshake B's business (pqxx.pv) and the core's. *)
+   WHAT IS NOT MODELLED: everything pqik.pv's header lists (the cookie round, the fingerprint's own bytes, refusal 23, counters and
+   fragments, A3's stand-in, identity hiding), for the same reasons; the caps of section 17 (how many of anything), held by the Java tests;
+   the PLAYER_ID message's other bytes, the game's resending it before each retry, the same ID sent again (dropped) and another ID in the
+   same session (refusal 29, the session ended), held by the Java and game tests; the install id's read from the system and its checks,
+   held by the game's tests; and the game step past the password (HOST_OPEN, JOIN), which is handshake B's business (pqxx.pv) and the
+   core's. *)
 
 free c: channel.
 
@@ -81,12 +101,20 @@ fun splitri(bitstring): key.
 type nonce.
 const n0: nonce.
 const n1: nonce.
+const n2: nonce.
 fun aenc(key, nonce, bitstring, bitstring): bitstring.
 reduc forall k: key, n: nonce, ad: bitstring, m: bitstring; adec(k, n, ad, aenc(k, n, ad, m)) = m.
 
-(* The alias (HMAC-SHA-384 cut to 16 bytes), keyed with the relay's own aliasKey, which nobody else holds *)
+(* A servers.cfg line's fingerprint, of the relay's two public keys: one-way, and anyone can work it out *)
+fun fpOf(G, kempk): bitstring.
+
+(* The player's ID for a server (HMAC-SHA-384 keyed with the PC's install id, of the line's fingerprint): keyed, one-way *)
+type instid.
+fun pidOf(instid, bitstring): bitstring.
+
+(* The alias (HMAC-SHA-384 cut to 16 bytes) of an ID, keyed with the relay's own aliasKey, which nobody else holds *)
 type aliaskey.
-fun aliasOf(aliaskey, G, kempk): bitstring.
+fun aliasOf(aliaskey, bitstring): bitstring.
 free akey: aliaskey [private].
 
 (* The password's salted slow hash (PBKDF2-HMAC-SHA256): one-way. The password itself is a private name, for the weak secret query *)
@@ -95,39 +123,43 @@ fun slow(bitstring, salt): bitstring.
 free pw: bitstring [private].
 (*WEAK weaksecret pw. WEAK*)
 
-(* The honest player's static keys: private names, so that the queries can say "the honest player" *)
-free cdhHonest: exponent [private].
-free ckemHonest: kemsk [private].
+(* The honest relay's static keys: private names, so that the queries can say "the honest relay" *)
+free sdh: exponent [private].
+free skem: kemsk [private].
 
-(* Two banned players, whose keys the attacker holds (public names): one banned by its key, the other by its alias *)
-free bdh: exponent.
-free bkem: kemsk.
-free b2dh: exponent.
-free b2kem: kemsk.
+(* The honest player's install id *)
+free inst: instid [private].
 
-(* What the honest player sends under its session key, which must stay secret *)
+(* The attacker's own relay: its static keys are the attacker's (public names), and so is the password the player sends it *)
+free adh: exponent.
+free akem: kemsk.
+const apw: bitstring.
+
+(* Two banned players, whose install ids the attacker holds (public names): one banned by its ID, the other by its alias *)
+free binst: instid.
+free b2inst: instid.
+
+(* What the honest player sends the honest relay under its session key, which must stay secret *)
 free secretI: bitstring [private].
 
-(* The events, as in pqik.pv: the relay's static P-384 key, the player's, the transcript h after A2, and the two keys *)
-event IKeys(G, G, bitstring, key, key).
+(* The events, as in pqik.pv: the relay's static P-384 key, the game's (fresh) one, the transcript h after A2, and the two keys *)
 event IDone(G, G, bitstring, key, key).
 event RKeys(G, G, bitstring, key, key).
-event RDone(G, G, bitstring, key, key).
-(* The player the relay takes, as its ban list knows a player: the PAIR of static keys, P-384 and ML-KEM. A ban names an identity, and an
-   identity is both keys; on an open relay anyone may make a new one at any time, so one key of a banned pair with another key is another
-   player, never the banned one. Added 2026-12-03: queries 4 and 5 asked about the P-384 key alone, so a session by a banned P-384 key
-   with any other ML-KEM key (a new identity, which an open relay takes) read as "false". *)
-event RTaken(G, kempk).
+(* The player the relay takes, as its ban list knows a player since version 118: by the ID the game sent *)
+event RTaken(bitstring).
 
 query attacker(secretI).
-query s: G, p: G, h: bitstring, kir: key, kri: key; inj-event(IDone(s, p, h, kir, kri)) ==> inj-event(RKeys(s, p, h, kir, kri)).
-query s: G, h: bitstring, kir: key, kri: key;
-  inj-event(RDone(s, exp(g, cdhHonest), h, kir, kri)) ==> inj-event(IKeys(s, exp(g, cdhHonest), h, kir, kri)).
-query event(RTaken(exp(g, bdh), kemPub(bkem))).
-query event(RTaken(exp(g, b2dh), kemPub(b2kem))).
+query p: G, h: bitstring, kir: key, kri: key;
+  inj-event(IDone(exp(g, sdh), p, h, kir, kri)) ==> inj-event(RKeys(exp(g, sdh), p, h, kir, kri)).
+query attacker(pidOf(inst, fpOf(exp(g, sdh), kemPub(skem)))).
+query event(RTaken(pidOf(binst, fpOf(exp(g, sdh), kemPub(skem))))).
+query event(RTaken(pidOf(b2inst, fpOf(exp(g, sdh), kemPub(skem))))).
 
-(* The game: knows the relay's static keys before it says anything, and holds its own; and the server's password *)
-let Initiator(cdh: exponent, ckem: kemsk, sdhPub: G, skemPub: kempk) =
+(* The game: knows the relay's static keys, from the line it chose, before it says anything; makes its own keys afresh; sends its ID
+   for that line, then that server's password, then the next message *)
+let Initiator(sdhPub: G, skemPub: kempk, msg: bitstring, pass: bitstring) =
+  new cdh: exponent;
+  new ckem: kemsk;
   new e: exponent;
   new ek: kemsk;
   new r1: coins;
@@ -152,7 +184,7 @@ let Initiator(cdh: exponent, ckem: kemsk, sdhPub: G, skemPub: kempk) =
   (*LEAKKEM out(c, ss1); LEAKKEM*)
   let ck2 = kdfck(ck1, ss1) in
   let k2 = kdfk(ck1, ss1) in
-  (* s: the game's two static public keys, sealed *)
+  (* s: the game's two public keys for this handshake, sealed *)
   let sct = aenc(k2, n0, h6, (cdhPub, kemPub(ckem))) in
   let h7 = hash(h6, sct) in
   (* ss *)
@@ -186,16 +218,17 @@ let Initiator(cdh: exponent, ckem: kemsk, sdhPub: G, skemPub: kempk) =
   (* A3, and Split *)
   let kir = splitir(ck7) in
   let kri = splitri(ck7) in
-  event IKeys(sdhPub, cdhPub, h12, kir, kri);
   let a3tag = aenc(k7, n1, h12, empty) in
   event IDone(sdhPub, cdhPub, h12, kir, kri);
   out(c, a3tag);
-  (* A sealed control message, holding what must stay secret; then the next, the server's password *)
-  out(c, aenc(kir, n0, empty, secretI));
-  out(c, aenc(kir, n1, empty, pw)).
+  (* The sealed control messages: first the player's ID for this line (PLAYER_ID), then the server's password, then the next one *)
+  out(c, aenc(kir, n0, empty, pidOf(inst, fpOf(sdhPub, skemPub))));
+  out(c, aenc(kir, n1, empty, pass));
+  out(c, aenc(kir, n2, empty, msg)).
 
-(* The relay: holds its static keys, its alias secret and its password's slow hash; takes any key its ban list doesn't name *)
-let Responder(sdh: exponent, skem: kemsk, pwsalt: salt, pwhash: bitstring) =
+(* The honest relay: holds its static keys, its alias secret and its password's slow hash; lets in anyone whose ID its ban list doesn't
+   name *)
+let Responder(pwsalt: salt, pwhash: bitstring) =
   let sdhPub = exp(g, sdh) in
   let skemPub = kemPub(skem) in
   in(c, (epub: G, ekPub: kempk, ct1: bitstring, sct: bitstring, a1tag: bitstring));
@@ -214,9 +247,6 @@ let Responder(sdh: exponent, skem: kemsk, pwsalt: salt, pwhash: bitstring) =
   let k2 = kdfk(ck1, ss1) in
   let (cdhPub: G, ckemPub: kempk) = adec(k2, n0, h6, sct) in
   let h7 = hash(h6, sct) in
-  (* The ban list, right after s opens and before ss: a key it names goes no further (refusal 22), by the key or by its alias *)
-  if (cdhPub, ckemPub) <> (exp(g, bdh), kemPub(bkem)) then (*BAN*)
-  if aliasOf(akey, cdhPub, ckemPub) <> aliasOf(akey, exp(g, b2dh), kemPub(b2kem)) then (*BAN*)
   let dhss = G2b(exp(cdhPub, sdh)) in
   let ck3 = kdfck(ck2, dhss) in
   let k3 = kdfk(ck2, dhss) in
@@ -249,14 +279,17 @@ let Responder(sdh: exponent, skem: kemsk, pwsalt: salt, pwhash: bitstring) =
   let kri = splitri(ck7) in
   event RKeys(sdhPub, cdhPub, h12, kir, kri);
   out(c, (repub, ct2, ct3, a2));
-  (* A3: the game's key confirmation, and its proof that it holds its static ML-KEM key. Only now is the player taken. *)
+  (* A3: the game's key confirmation, and its proof that it holds the ML-KEM key it sent in A1 *)
   in(c, a3tag: bitstring);
   let m3 = adec(k7, n1, h12, a3tag) in
   if m3 = empty then
-  event RTaken(cdhPub, ckemPub);
-  event RDone(sdhPub, cdhPub, h12, kir, kri);
-  in(c, sealed: bitstring);
-  let msg = adec(kir, n0, empty, sealed) in
+  (* The player's ID, the first sealed message: nothing else counts before it. The ban list: an ID it names, by the ID or by its
+     alias, goes no further (refusal 22). Only now is the player taken. *)
+  in(c, sealedid: bitstring);
+  let id = adec(kir, n0, empty, sealedid) in
+  if id <> pidOf(binst, fpOf(sdhPub, skemPub)) then (*BAN*)
+  if aliasOf(akey, id) <> aliasOf(akey, pidOf(b2inst, fpOf(sdhPub, skemPub))) then (*BAN*)
+  event RTaken(id);
   (* The password: its slow hash against the settings'. Right: the relay says so, under its own key. Wrong: refused, no answer. *)
   in(c, sealedpw: bitstring);
   let guess = adec(kir, n1, empty, sealedpw) in
@@ -264,15 +297,15 @@ let Responder(sdh: exponent, skem: kemsk, pwsalt: salt, pwhash: bitstring) =
   out(c, aenc(kri, n0, empty, passOk)).
 
 process
-  new sdh: exponent;
-  new skem: kemsk;
   new pwsalt: salt;
-  (* Everyone knows the public keys and the salt (it isn't secret); the banned players' keys are the attacker's (public names) *)
-  out(c, (exp(g, sdh), kemPub(skem), exp(g, cdhHonest), kemPub(ckemHonest), pwsalt));
-  (*LEAKDH out(c, (sdh, cdhHonest)); LEAKDH*)
-  (*LEAKKEM out(c, (skem, ckemHonest)); LEAKKEM*)
+  (* Everyone knows the honest relay's public keys and the salt (it isn't secret); the attacker's relay's keys and the banned players'
+     install ids are the attacker's own (public names) *)
+  out(c, (exp(g, sdh), kemPub(skem), pwsalt));
+  (*LEAKDH out(c, sdh); LEAKDH*)
+  (*LEAKKEM out(c, skem); LEAKKEM*)
   (
-    (! Initiator(cdhHonest, ckemHonest, exp(g, sdh), kemPub(skem)))
-  | (! Responder(sdh, skem, pwsalt, slow(pw, pwsalt)))
-  | (phase 1; out(c, (sdh, skem, cdhHonest, ckemHonest)))
+    (! Initiator(exp(g, sdh), kemPub(skem), secretI, pw))
+  | (! Initiator(exp(g, adh), kemPub(akem), empty, apw))
+  | (! Responder(pwsalt, slow(pw, pwsalt)))
+  | (phase 1; out(c, (sdh, skem)))
   )

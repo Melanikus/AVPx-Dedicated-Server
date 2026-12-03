@@ -9,12 +9,14 @@
 # Modified 2026-12-02 by Melanikus: the open relay's two models (CRYPTO.md section 14): pqik-open.pv, handshake A on a relay that
 # takes any key its ban list doesn't name, with the password as a weak secret (its group pqik-open-w), and alias.pv, the per-server
 # alias, an equivalence; and their positive controls that aren't a broken half ("unbanned", "linked", below).
+# Modified 2026-12-03 for AVPx Dedicated Server, version 118: pqik-open.pv's query 3 is now the secrecy of the player's ID, run with
+# names as query 1 is; playerid.pv, the player's ID for each server, an equivalence, with its positive control ("known", below).
 #
 #   sh proofs/run.sh [group]   needs proverif and timeout on the PATH (GitHub's "Proofs" check installs ProVerif); exits 0 only if every
 #                              answer is the one written below. A group is one variant of one query: pqnk-as-written, pqik-q2-dh-broken,
 #                              pqxx-q4-both-broken and so on (--groups lists them). pqnk, pqik-q1 to pqik-q3, pqxx-q1 to pqxx-q4,
-#                              pqik-open-q1 to pqik-open-q5, pqik-open-w or alias do every variant of that query; with none, every group,
-#                              one after another.
+#                              pqik-open-q1 to pqik-open-q5, pqik-open-w, alias or playerid do every variant of that query; with
+#                              none, every group, one after another.
 #
 # EVERY QUERY STAYS. A query that isn't proved yet keeps its answer here and fails, so the check stays red until every one is proved
 # (Tao 1: a blind spot fails the gate). Splitting the queries changes nothing in the analysis: ProVerif builds its clauses afresh for
@@ -50,9 +52,11 @@
 #                                                                                       weak secret, an equivalence, "cannot be proved",
 #                                                                                       as ProVerif never says an equivalence is false)
 # And two more, each the positive control of a query no broken half touches (added 2026-12-02):
-#   unbanned       pqik-open with its ban lines (BAN) taken out                         queries 4 and 5 false: the banned keys are taken
+#   unbanned       pqik-open with its ban lines (BAN) taken out                         queries 4 and 5 false: the banned IDs are taken
 #   linked         alias.pv with server 1's alias secret given away (LINKED)            "cannot be proved": its alias is then matched
-# alias.pv has no ECDH or ML-KEM, so it has no broken halves: as written and linked only.
+#   known          playerid.pv with each install id given away (KNOWN, added            "cannot be proved": the ID for server 2 is then
+#                  2026-12-03)                                                          worked out
+# alias.pv and playerid.pv have no ECDH or ML-KEM, so they have no broken halves: as written and their positive control only.
 # A broken half is broken entirely, in every model (pqnk and pqxx since 2026-11-10, as pqik was): with its static keys the attacker can
 # play that side, so with both broken every authentication query fails too, and is held to it.
 # A variant is made by switching on the lines marked LEAKDH or LEAKKEM. ProVerif writes one "RESULT ... is true." or "... is false." line
@@ -75,20 +79,23 @@ groups=''
 for q in $queries; do
   for k in $kinds; do groups="$groups $q-$k"; done
 done
-# The positive controls that aren't a broken half, and alias.pv, which has none (THE VARIANTS, above)
-groups="$groups pqik-open-q4-unbanned pqik-open-q5-unbanned alias-as-written alias-linked"
-queries="$queries alias"
+# The positive controls that aren't a broken half, and alias.pv and playerid.pv, which have none (THE VARIANTS, above)
+groups="$groups pqik-open-q4-unbanned pqik-open-q5-unbanned alias-as-written alias-linked playerid-as-written playerid-known"
+queries="$queries alias playerid"
 groups=${groups# }
 if [ "$group" = --groups ]; then echo "$groups"; exit 0; fi
 models=$(find "$here" -maxdepth 1 -name '*.pv' -exec basename {} \; | LC_ALL=C sort | tr '\n' ' ')
-if [ "$models" != 'alias.pv pqik-open.pv pqik.pv pqnk.pv pqxx.pv ' ]; then echo "proofs: the models are $models, not alias.pv pqik-open.pv pqik.pv pqnk.pv pqxx.pv: each needs its groups"; exit 1; fi
-for counted in pqnk:2 pqik:3 pqxx:4 pqik-open:5 alias:0; do
+if [ "$models" != 'alias.pv playerid.pv pqik-open.pv pqik.pv pqnk.pv pqxx.pv ' ]; then echo "proofs: the models are $models, not alias.pv playerid.pv pqik-open.pv pqik.pv pqnk.pv pqxx.pv: each needs its groups"; exit 1; fi
+for counted in pqnk:2 pqik:3 pqxx:4 pqik-open:5 alias:0 playerid:0; do
   n=$(grep -c '^query ' "$here/${counted%%:*}.pv" || true)
   if [ "$n" != "${counted#*:}" ]; then echo "proofs: ${counted%%:*}.pv has $n queries, not ${counted#*:}: each needs its group"; exit 1; fi
 done
-# pqik-open's weak secret is a line of its own, switched on only in its group (pqik-open-w), and alias.pv's equivalence is its one choice
+# pqik-open's weak secret is a line of its own, switched on only in its group (pqik-open-w), and alias.pv's and playerid.pv's
+# equivalence is each one's one choice
 if [ "$(grep -c '^(\*WEAK weaksecret pw\. WEAK\*)$' "$here/pqik-open.pv")" != 1 ]; then echo 'proofs: pqik-open.pv has no single weak secret line'; exit 1; fi
-if [ "$(grep -c 'choice\[' "$here/alias.pv")" != 1 ]; then echo 'proofs: alias.pv has no single choice'; exit 1; fi
+for m in alias playerid; do
+  if [ "$(grep -c 'choice\[' "$here/$m.pv")" != 1 ]; then echo "proofs: $m.pv has no single choice"; exit 1; fi
+done
 
 case "$minutes" in ''|*[!0-9]*) echo 'proofs: PROOFS_RUN_MINUTES is a whole number of minutes'; exit 2 ;; esac
 if [ "$minutes" -lt 1 ] || [ "$minutes" -gt 340 ]; then echo 'proofs: PROOFS_RUN_MINUTES is from 1 to 340'; exit 2; fi
@@ -126,7 +133,11 @@ secrets() {
   of=$1; kind=$2; later=$3
   case "$of" in
     pqnk) dhstatic='new sdh'; kemstatic='new skem'; ephemeral='new e|new ek|new r1|new re|new r2' ;;
-    pqik|pqik-open) dhstatic='new sdh|cdhHonest'; kemstatic='new skem|ckemHonest'; ephemeral='new e|new ek|new r1|new re|new r2|new r3' ;;
+    pqik) dhstatic='new sdh|cdhHonest'; kemstatic='new skem|ckemHonest'; ephemeral='new e|new ek|new r1|new re|new r2|new r3' ;;
+    # pqik-open since version 118 (2026-12-03): the relay's static keys are names of the model (its queries name them), the game's keys
+    # in A1 are made fresh for each handshake (cdh, ckem), so secret in every variant, as is the player's install id (inst), which no
+    # variant gives away
+    pqik-open) dhstatic='sdh'; kemstatic='skem'; ephemeral='new e|new ek|new r1|new re|new r2|new r3|new cdh|new ckem|inst' ;;
     pqxx) dhstatic='new hdh|new jdh'; kemstatic='new hkem|new jkem'; ephemeral='new e|new ek|new r3|new he|new r2|new r4' ;;
     *) return 0 ;;
   esac
@@ -293,20 +304,22 @@ for q in 1 2 3 4; do
   variant pqxx both-broken "$dh; $kem" "$q" no 'false'
 done
 
-# pqik-open (added 2026-12-02): handshake A on an open relay. 1 to 3 as pqik's (query 1 with names, as there), 4 and 5 the ban by key
-# and by alias, each with its own positive control (unbanned), and the password as a weak secret (w)
+# pqik-open (added 2026-12-02; version 118, 2026-12-03): handshake A on an open relay. 1 and 2 as pqik's, 3 the player's ID kept from
+# the attacker, 4 and 5 the ban by ID and by alias, each with its own positive control (unbanned), and the password as a weak secret
+# (w). Queries 1 and 3, both secrecy, run with names, as pqik's query 1 (above); 3 isn't measured yet, and at worst names turns its
+# true into "cannot be proved", which fails here.
 unban='/(\*BAN\*)$/d'
 weak='s/(\*WEAK //; s/ WEAK\*)//'
-variant pqik-open as-written '' 1 yes 'true'
-variant pqik-open dh-broken "$dh" 1 yes 'true'
-variant pqik-open kem-broken "$kem" 1 yes 'true'
-variant pqik-open both-broken "$dh; $kem" 1 yes 'false'
-for q in 2 3; do
-  variant pqik-open as-written '' "$q" no 'true'
-  variant pqik-open dh-broken "$dh" "$q" no 'true'
-  variant pqik-open kem-broken "$kem" "$q" no 'true'
-  variant pqik-open both-broken "$dh; $kem" "$q" no 'false'
+for q in 1 3; do
+  variant pqik-open as-written '' "$q" yes 'true'
+  variant pqik-open dh-broken "$dh" "$q" yes 'true'
+  variant pqik-open kem-broken "$kem" "$q" yes 'true'
+  variant pqik-open both-broken "$dh; $kem" "$q" yes 'false'
 done
+variant pqik-open as-written '' 2 no 'true'
+variant pqik-open dh-broken "$dh" 2 no 'true'
+variant pqik-open kem-broken "$kem" 2 no 'true'
+variant pqik-open both-broken "$dh; $kem" 2 no 'false'
 for q in 4 5; do
   variant pqik-open as-written '' "$q" no 'true'
   variant pqik-open dh-broken "$dh" "$q" no 'true'
@@ -322,6 +335,10 @@ variant pqik-open both-broken "$weak; $dh; $kem" w no 'unproved'
 # alias (added 2026-12-02): the per-server alias, an equivalence, and its positive control
 variant alias as-written '' 0 no 'true'
 variant alias linked 's/(\*LINKED //; s/ LINKED\*)//' 0 no 'unproved'
+
+# playerid (added 2026-12-03, version 118): the player's ID for each server, an equivalence, and its positive control
+variant playerid as-written '' 0 no 'true'
+variant playerid known 's/(\*KNOWN //; s/ KNOWN\*)//' 0 no 'unproved'
 
 if [ "$ran" -eq 0 ]; then echo 'proofs: nothing was run'; exit 1; fi
 if [ "$failed" -ne 0 ]; then echo 'proofs: some answers are not the ones they must be'; exit 1; fi

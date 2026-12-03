@@ -1,0 +1,45 @@
+(* THE PLAYER'S ID FOR EACH SERVER (CRYPTO.md section 7, control message PLAYER_ID, type 17), as a ProVerif model. Written 2026-12-03 for
+   AVPx Dedicated Server, version 118.
+
+   A game sends a relay, sealed, the player's ID for that server: HMAC-SHA-384 keyed with the PC's install id (16 bytes the operating
+   system keeps), of the fingerprint of that server's servers.cfg line. The same PC has the same ID on one server every time, with no
+   file kept, and a different ID on each server. What that must give: one server's operator can't follow a player to another server.
+
+   WHAT IT PROVES, as an observational equivalence (ProVerif's choice): the attacker holds a player's ID for server 1 (it runs server 1,
+   the strongest case) and is shown either the same player's ID for server 2, or a name made at random; it can't tell which. Any number of
+   players, each with its own install id (the replication). Both fingerprints are public.
+
+   WHAT IT DOESN'T SAY: that one server can't link its own sessions. It can, by design: one PC has one ID on one server, which is what lets
+   the operator ban it. Nor anything once the install id itself is out: any program on that PC can read it, and with it work out the ID
+   for every server. That limit is this model's positive control.
+
+   WHAT IS MODELLED: HMAC-SHA-384 as a keyed one-way function with no other property (a PRF), pidOf(install id, fingerprint); the random
+   one as a fresh name. Not modelled: the install id's read from the system and its checks, and the HMAC's input bytes, held by the
+   game's tests and the test vectors (CRYPTO.md section 15).
+
+   THE POSITIVE CONTROL (proofs/run.sh's "known" variant switches on the KNOWN line): each player's install id given away too. Then the
+   attacker works out the ID for server 2 itself and compares, so the equivalence must fail. ProVerif never says an equivalence is false
+   (its manual, 2.05, section 6: "when the proof fails, it just concludes cannot be proved"), so run.sh holds that variant to "cannot be
+   proved". *)
+
+free c: channel.
+
+type instid.
+
+(* HMAC-SHA-384 keyed with the install id, of a fingerprint: keyed, one-way, nothing else *)
+fun pidOf(instid, bitstring): bitstring.
+
+(* The two servers' fingerprints: public, as every servers.cfg line is *)
+free fp1: bitstring.
+free fp2: bitstring.
+
+process
+  ! (
+    new i: instid;
+    new r: bitstring;
+    (*KNOWN out(c, i); KNOWN*)
+    (* Server 1's operator holds the player's ID there *)
+    out(c, pidOf(i, fp1));
+    (* The same player's ID for server 2, or a random one: which? *)
+    out(c, choice[pidOf(i, fp2), r])
+  )

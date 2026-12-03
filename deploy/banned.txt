@@ -1,7 +1,7 @@
 # THE BAN LIST of an open AVPx relay: the players' keys this server refuses (java/src/avpx/access/BanList.java says it all).
 #
 # Used only when /etc/avpx/settings.json says "access": "open" and "banList": "/var/lib/avpx/banned.txt". An open relay takes any
-# player's key by itself, with no request and no approval (the owner, 2026-12-02); this file is how a key is turned away again.
+# player's key by itself, with no request and no approval; this file is how a key is turned away again.
 #
 # ONE KEY A LINE: the player's whole id, 96 hex digits in small letters (the SHA-384 of their two public keys), or the alias the log
 # names a key by when it trips a cap ("alias-" and 32 hex digits, made with this server's own aliasKey: it means nothing on another

@@ -349,10 +349,10 @@ to the other: the relay to the game by A2, and the game to the relay by A3.
 - **Key confirmation:** A2's tag is the relay's, and A3's is the game's. Nothing else may be sent before both.
 
 **Who may come in: approval, or an open relay.** A version 2 relay either takes approved players only, as below, or is open (settings
-`"access": "open"`; the owner, 2026-12-02, RULINGS R-ACC-1): any player's key that its ban list doesn't name, by the key or by its
-per-server alias (R-SRV-14), with the caps section 17 lists for a relay anyone can reach. Handshake A is the same pqIK either way: an
+`"access": "open"`, added 2026-12-02): any player's key that its ban list doesn't name, by the key or by its per-server alias, with
+the caps section 17 lists for a relay anyone can reach. Handshake A is the same pqIK either way: an
 open relay only answers yes at check 2 below for any key not banned. **Open mode has no ProVerif model yet:** its pattern and its model
-(section 14) are a gate before any community release (R-GOAL-9). Until they're written here and proved, what this section and section
+(section 14) are a gate before any community release. Until they're written here and proved, what this section and section
 14 prove holds for a relay that approves players, and open mode rests on the code's tests alone.
 - The relay keeps, for each approved player, their id and fingerprint (section 8) and the owner's note of who it is, and nothing
   else about them. They come from the access requests the owner approved (PROTOCOL.md,
@@ -362,7 +362,7 @@ open relay only answers yes at check 2 below for any key not banned. **Open mode
      (refusal 23);
   2. the id of those 1,665 bytes, the whole SHA-384 of section 8, is an approved player's (refusal 22); on an open relay, one its ban
      list doesn't name, by the id or by its alias (refusal 22 too). Never the 16-byte fingerprint alone (section 8 says why): the
-     fingerprint is for people, in the access code and the owner's decisions.
+     fingerprint is for people, in the access code and the decisions of the server's owner.
   Either refusal comes before `ss`, before any session is kept, and before A2's work.
 - A refused game is answered with nothing, like every refusal (section 16). Its player learns their state from the list, not from
   the relay. No answer differs, and what the time taken could show, the list already tells anyone with the keys: an A1 naming an
@@ -710,7 +710,7 @@ Each refusal is dropped and counted. The relay answers none of them. The game sh
 | Sessions, one network | 256 (added 2026-12-02, for an open relay: a rented block of 256 addresses gets four homes' worth) |
 | Sessions, one key | 8, from anywhere, counted once A1's reading proves the key (added 2026-12-02) |
 | A session nothing holds | 60 s after the last message that opened under it (section 7 says what holds one); and one nothing has held 15 s after A3 ends then, whatever it sends (added 2026-12-02) |
-| A key named in the log | only by its alias on that server (HMAC-SHA-384 of the id with the server's own aliasKey, 16 bytes), only for a cap a fair player doesn't trip (sessions of one key), each cap and alias once, at most 20 a minute (the owner, 2026-12-02, RULINGS R-SRV-14) |
+| A key named in the log | only by its alias on that server (HMAC-SHA-384 of the id with the server's own aliasKey, 16 bytes), only for a cap a fair player doesn't trip (sessions of one key), each cap and alias once, at most 20 a minute (added 2026-12-02) |
 | A session | 2^32 datagrams each way, or 24 hours |
 | Replay window | 1,024 datagrams |
 | Failed tags before a session ends | 65,536 |

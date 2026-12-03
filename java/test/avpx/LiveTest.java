@@ -520,8 +520,8 @@ public final class LiveTest {
       }
     });
 
-    // AN OPEN RELAY over its real UDP ports (the owner, 2026-12-02, RULINGS R-ACC-1: "Completely open, they auto send and server auto
-    // accepts their unique key"): two players with keys made just now, that nobody approved, each through handshake A from a socket of
+    // AN OPEN RELAY over its real UDP ports (added 2026-12-02: it takes the key each player's game sends by itself): two players with keys
+    // made just now, that nobody approved, each through handshake A from a socket of
     // their own; the first hosts, the second joins its game by its code. No access code, no approval, no decisions file.
     liveTest("an open version 2 relay over its real UDP ports: two strangers' handshakes, a game hosted and joined, no approval", () -> {
       HandshakeA.RelayKeys keys = HandshakeA.RelayKeys.of(P384.generate(new SecureRandom()), MlKem.generate(new SecureRandom()));

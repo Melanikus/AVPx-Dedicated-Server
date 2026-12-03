@@ -128,7 +128,7 @@ public final class AccessRequestsTest {
       }
     });
 
-    test("an open relay (R-ACC-1): any key its ban list doesn't name is approved at once, and a banned one refused; nothing is kept, "
+    test("an open relay: any key its ban list doesn't name is approved at once, and a banned one refused; nothing is kept, "
         + "so the day's limit on new requests is never asked; and the body is held to its shape all the same", () -> {
       OpenApprovals bans = new OpenApprovals();
       AccessAnswers open = AccessAnswers.open(bans);

@@ -3,12 +3,12 @@ package avpx.access;
 import avpx.v2.Approvals;
 import java.util.function.BooleanSupplier;
 
-// Who answers a player's access request (POST /v1/access-requests, list/AccessRequests.java). Written 2026-12-02 by Melanikus (Frost) for
-// AVPx Dedicated Server.
+// Who answers a player's access request (POST /v1/access-requests, list/AccessRequests.java). Written 2026-12-02 by Melanikus for AVPx
+// Dedicated Server.
 //
-// A relay that approves players answers from its access store (AccessStore.java): the request is kept, and waits for the owner's
-// decision. An open relay (the owner, 2026-12-02, RULINGS R-ACC-1: "Completely open, they auto send and server auto accepts their unique
-// key") answers at once, from its ban list, and keeps nothing: open() below.
+// A relay that approves players answers from its access store (AccessStore.java): the request is kept, and waits for its owner's
+// decision. An open relay, which takes any key its game sends by itself, answers at once, from its ban list, and keeps nothing: open()
+// below.
 public interface AccessAnswers {
   // A request the list has already checked: the fingerprint and id worked out from good keys, the name held to AccessStore.isName.
   // newAllowed: the list's limit on new requests from the sender's address and network, asked only for a request that would be kept.

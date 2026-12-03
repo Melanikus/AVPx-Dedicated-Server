@@ -74,8 +74,8 @@ public final class Main {
     Log log = new Log(settings.logFile().isEmpty() ? null : Path.of(settings.logFile()), Instant::now, Log.SCREEN);
 
     // Who may play here (Settings.java's "access"). A relay that approves players asks the access store (AccessStore.java): who asked to
-    // play here, and what the owner decided. An open relay (the owner, 2026-12-02, RULINGS R-ACC-1: "Completely open, they auto send and
-    // server auto accepts their unique key") takes any player's key its ban list doesn't name (OpenApprovals.java, BanList.java). A store
+    // play here, and what its owner decided. An open relay (added 2026-12-02) takes the key each player's game sends by itself, any key
+    // its ban list doesn't name (OpenApprovals.java, BanList.java), with no request and no approval. A store
     // or a ban list that can't be read, or holds anything this server wouldn't take, stops the server here, with the reason: the relay
     // never starts on a set of players nobody can vouch for.
     AccessStore access = null;
@@ -105,7 +105,7 @@ public final class Main {
         if (!settings.accessFolder().isEmpty()) {
           access = AccessStore.open(Path.of(settings.accessFolder()));
 
-          // One turn before anything listens (Fourth's re-check, N2): a decision the owner left in the folder while the server was down,
+          // One turn before anything listens (Fourth's re-check, N2): a decision its owner left in the folder while the server was down,
           // a revoke among them, is taken before the relay hears its first A1, not a second after
           String problem = access.turn(System.currentTimeMillis());
 
@@ -160,7 +160,7 @@ public final class Main {
     AccessAnswers answers = settings.open() ? AccessAnswers.open(open) : store;
 
     // If the list stops on an error nobody expected (avpx/Fatal.java), or the access store stops (AccessStore.start: its folder is no
-    // longer the server's own and 0700, or a turn of the owner's decisions has hung), or the ban list's looks stop (BanList.start: a read
+    // longer the server's own and 0700, or a turn of its owner's decisions has hung), or the ban list's looks stop (BanList.start: a read
     // has hung), the relay is told to stop too, and run() gives 1, for systemd to start the server again. They all start before the
     // relay, so the relay is handed over once it exists, and checked for one that failed in between.
     AtomicBoolean partFailed = new AtomicBoolean();

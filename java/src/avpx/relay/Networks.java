@@ -3,8 +3,8 @@ package avpx.relay;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-// The network an address is in, for the limits one network may not go past (an open relay's caps: the owner, 2026-12-02, RULINGS R-ACC-1).
-// Written 2026-12-02 by Melanikus (Frost) for AVPx Dedicated Server.
+// The network an address is in, for the limits one network may not go past (an open relay's caps). Written 2026-12-02 by Melanikus for
+// AVPx Dedicated Server.
 //
 // For an IPv4 address it's the address's /24, its first three numbers: 203.0.113.7 is in 203.0.113.0/24. One home, an office or a
 // carrier's pool of shared addresses usually sits inside one /24, and so does a cheap block of addresses someone rents to flood with. A cap

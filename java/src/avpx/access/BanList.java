@@ -21,8 +21,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 import java.util.regex.Pattern;
 
-// AN OPEN RELAY'S BAN LIST: the players' keys this server refuses. Written 2026-12-02 by Melanikus (Frost) for AVPx Dedicated Server. The
-// owner, 2026-12-02 (RULINGS R-ACC-1): the servers are open to anyone, and each player's own key "stays", so a key can be banned.
+// AN OPEN RELAY'S BAN LIST: the players' keys this server refuses. Written 2026-12-02 by Melanikus for AVPx Dedicated Server. An open
+// relay takes anyone, and each player still proves their own key in handshake A, so a key can be banned.
 //
 // THE FILE is plain text the operator keeps (deploy/banned.txt is the one to start from, and explains itself at its top):
 //
@@ -31,8 +31,7 @@ import java.util.regex.Pattern;
 //
 // One key a line: the player's whole id, 96 hex digits in small letters (Identity.idHex, the SHA-384 of their two public keys), never the
 // 32-digit fingerprint the game shows (a machine compares the whole hash, CRYPTO.md section 8); or the key's alias on this server, as the
-// log names a key that tripped a cap ("alias-" and 32 hex digits, v2/Alias.java; the owner, 2026-12-02, RULINGS R-SRV-14). Blank lines
-// and comment lines are fine.
+// log names a key that tripped a cap ("alias-" and 32 hex digits, v2/Alias.java). Blank lines and comment lines are fine.
 //
 // IT IS READ AS HOSTILE INPUT (AVP Tao 3), however trusted the person who wrote it:
 // - at most 1 MB and 10,000 keys; a file over either is not taken at all, and the last good list is kept, with the reason in the log;

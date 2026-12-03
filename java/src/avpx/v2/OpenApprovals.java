@@ -4,9 +4,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 
-// AN OPEN RELAY'S APPROVALS. The owner, 2026-12-02 (RULINGS R-ACC-1): "Completely open, they auto send and server auto accepts their unique
-// key". Every player's key is taken, unless the server's ban list names it. Written 2026-12-02 by Melanikus (Frost) for AVPx Dedicated
-// Server.
+// AN OPEN RELAY'S APPROVALS: every player's key, which their game sends by itself, is taken, unless the server's ban list names it.
+// Written 2026-12-02 by Melanikus for AVPx Dedicated Server.
 //
 // What it keeps: the ban list, and nothing else. Nothing is kept for a key that isn't banned, so a stranger who makes a million new keys
 // costs nothing here. What holds a stranger back on an open relay is the relay's caps (per address, per network, per key, and the
@@ -15,8 +14,8 @@ import java.util.Set;
 // What a ban does: a banned key's A1 is refused (refusal 22, CRYPTO.md section 16, the same as a key a relay that approves players hasn't
 // approved), and a key newly banned has its sessions, games and ports ended at the relay's next turn (takeRevoked, as a revoke does).
 //
-// A ban may name the key's alias on this server instead (Alias.java; the owner, 2026-12-02, RULINGS R-SRV-14): what the log says about a
-// key that tripped a cap, which is all an operator sees. A key is banned if the list names it or its alias.
+// A ban may name the key's alias on this server instead (Alias.java): what the log says about a key that tripped a cap, which is all an
+// operator sees. A key is banned if the list names it or its alias.
 //
 // The relay's one thread asks approved for each A1 and takeRevoked once a turn, and neither may wait (Approvals says why). The ban list is
 // set from another thread, the one that reads its file, so the set is swapped whole and never changed in place, and the newly banned wait

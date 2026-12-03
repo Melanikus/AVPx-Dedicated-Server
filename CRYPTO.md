@@ -445,7 +445,7 @@ Every control message of PROTOCOL.md (the 64-byte HOST_OPEN, JOIN, hellos and th
   - Right, and the session may host and join. Wrong, and the session ends (refusal 24). Until then its HOST_OPEN and JOIN are dropped (refusal 25), and the game's own retries carry them once the check is done. One guess a session: the game sends PASSWORD again before each retry, in case one was lost, and every one after the first is dropped (refusal 27), the session kept.
   - Nothing of it is ever answered, so a wrong password looks like any other refusal. Every guess costs the same work, and the two hashes are compared in the same time whatever they hold.
   - The relay keeps only the password's salt (16 random bytes), its rounds (100,000 to 600,000, which the tool makes: more would keep a friend waiting behind the other checks past the 15 s a session has to hold a game) and its PBKDF2-HMAC-SHA256 hash, made on the relay's machine by `java/tools/MakeRelayPassword.java`: never the password. A password is 12 to 52 printable ASCII characters, one byte each, so the game, the tool and the relay hash the same bytes; at least 12, because it's the only wall a friends-only server has.
-  - Guessing is limited (section 17). Wrong guesses: 3 a minute from one address, and from one key, and 12 from one network, an IPv4 /24, so one rented block can't spend everyone's (a right one is given back to each, so friends behind one router all come in). Every guess: 1 a second from everyone, 4 at once, and at most 3 waiting for their check. Past any of them the session ends (refusal 26), so another guess costs a whole handshake A. A key over its own limit is named in the log by its alias on that server; one that met an address's, a network's or everyone's limit isn't, as a fair friend can.
+  - Guessing is limited (section 17). Wrong guesses: 3 a minute from one address, and from one key, and 12 from one network, an IPv4 /24, so one rented block can't spend everyone's (a right one is given back to each, so friends behind one router all come in). Every guess: 0.4 a second from everyone (one every 2.5 s), 4 at once, and at most 3 waiting for their check. Past any of them the session ends (refusal 26), so another guess costs a whole handshake A. A key over its own limit is named in the log by its alias on that server; one that met an address's, a network's or everyone's limit isn't, as a fair friend can.
   - If a check ever throws (nothing the settings take can make one), the server writes one line and stops, for systemd to start it again, rather than turning every player away unseen.
   - `GET /v1/relay-keys` says `"password": 1` for such a relay (section 12.1), so the game asks the player for it before it joins.
 
@@ -739,7 +739,7 @@ Each refusal is dropped and counted. The relay answers none of them. The game sh
 | Wrong password guesses, one address | 3 a minute, 3 at once; a right one is given back |
 | Wrong password guesses, one key | 3 a minute, 3 at once; a right one is given back |
 | Wrong password guesses, one network (an IPv4 /24) | 12 a minute, 12 at once; a right one is given back |
-| Password guesses, everyone | 1 a second, 4 at once, right or wrong |
+| Password guesses, everyone | 0.4 a second (one every 2.5 s), 4 at once, right or wrong |
 | Password guesses waiting for their check | 3 |
 | A session | 2^32 datagrams each way, or 24 hours |
 | Replay window | 1,024 datagrams |

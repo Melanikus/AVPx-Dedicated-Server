@@ -935,7 +935,8 @@ public final class Smoke {
   // THE RELAY'S ADDRESS, from the installed settings, as the server binds it. 0.0.0.0 (all of the machine's) is reached on 127.0.0.1. Any
   // other must be one of this machine's own (every 127.x.x.x is), as a machine behind a provider's reserved address binds its relay to the
   // anchor address so that its answers leave from it: anything else is refused here, before a byte is sent, as Smoke only ever tests a
-  // server on its own machine.
+  // server on its own machine. Where it reaches the relay is said on the error stream, a note for the person reading (modified 2026-12-03):
+  // the output of --servers-line is only the lines added to servers.cfg, where any other line would be refused.
   static void relayAt(Settings settings) throws IOException {
     InetAddress at = Inet4Address.ofLiteral(settings.relayAddress());
 
@@ -945,7 +946,7 @@ public final class Smoke {
     }
 
     relay = at.isAnyLocalAddress() ? loopback() : at;
-    System.out.println("the relay at " + relay.getHostAddress()
+    System.err.println("the relay at " + relay.getHostAddress()
         + (at.isAnyLocalAddress() ? ", as its settings bind it to all of this machine's addresses" : ", its settings' relayAddress"));
   }
 

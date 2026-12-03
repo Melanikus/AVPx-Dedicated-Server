@@ -192,6 +192,40 @@ jobs:
           grep -q '^NOT RUN  the list' smoke.out || { echo "the relay-only run didn't say the list's checks were left out"; exit 1; }
           exit "$status"
 
+      # A relay bound to ANOTHER of the machine's own addresses, as a machine behind a provider's reserved address binds its relay to the
+      # anchor address so that its answers leave from it (deploy/README.md): Smoke --installed must reach the relay there, and take answers
+      # only from there. All of 127.0.0.0/8 is this machine's on Linux, so 127.0.0.2 stands in for the anchor. And a relayAddress that
+      # isn't one of this machine's is refused by Smoke in words, with nothing sent anywhere.
+      - name: A relay on another of the machine's addresses, and Smoke --installed reaching it there
+        run: |
+          dir="$RUNNER_TEMP/smoke-other-address"
+          mkdir -p "$dir"
+          key=$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')
+          printf '{ "region": "saopaulo", "passKey": "%s", "relayAddress": "127.0.0.2", "controlPort": 27500, "relayPorts": "27501-27564" }\n' \
+            "$key" > "$dir/settings.json"
+          sudo install -m 0644 "$dir/settings.json" /etc/avpx/settings.json
+          cd "$dir"
+          "$JAVA_HOME/bin/java" -jar "$GITHUB_WORKSPACE/java/build/avpx-server.jar" > server.out 2>&1 &
+          server=$!
+          status=0
+          "$JAVA_HOME/bin/java" -jar "$GITHUB_WORKSPACE/java/build/avpx-smoke.jar" --installed > smoke.out 2>&1 || status=$?
+          kill "$server"
+          wait "$server" || true
+          cat smoke.out
+          echo "----- what the server wrote to its screen"
+          cat server.out
+          grep -q 'the relay at 127.0.0.2' smoke.out || { echo "Smoke didn't say it reached the relay at 127.0.0.2"; exit 1; }
+          [ "$status" -eq 0 ] || exit "$status"
+
+          printf '{ "region": "saopaulo", "passKey": "%s", "relayAddress": "192.0.2.1", "controlPort": 27500, "relayPorts": "27501-27564" }\n' \
+            "$key" > "$dir/elsewhere.json"
+          sudo install -m 0644 "$dir/elsewhere.json" /etc/avpx/settings.json
+          status=0
+          "$JAVA_HOME/bin/java" -jar "$GITHUB_WORKSPACE/java/build/avpx-smoke.jar" --installed > elsewhere.out 2>&1 || status=$?
+          cat elsewhere.out
+          [ "$status" -ne 0 ] && grep -q "isn't one of this machine's own addresses" elsewhere.out ||
+            { echo "a relayAddress that isn't this machine's wasn't refused in words"; exit 1; }
+
       # A version 2 relay and its list on one machine ("protocol": 2 with "access": "approved": approved players only, legacy since
       # 2026-12-02, when an open relay became the default; the next step has one), its static keys made fresh by MakeRelayKeys
       # (from the smoke jar, as on a deployed machine), and Smoke --installed against it as the deploy will run it. The way in is the real

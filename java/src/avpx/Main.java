@@ -135,10 +135,7 @@ public final class Main {
     Relay core;
 
     if (settings.protocol() == 2) {
-      Approvals approvals = settings.open() ? open : access;
-      core = new SealedRelay(settings.controlPort(), settings.relayPorts(), settings.region(), settings.passKey(), settings.staticKeys(),
-          approvals, RandomBytes.secure(), new SecureRandom(), new RelayCore.Limits(), new SealedRelay.Limits(),
-          System.currentTimeMillis());
+      core = sealedRelay(settings, settings.open() ? open : access, System.currentTimeMillis());
     } else {
       core = new RelayCore(settings.controlPort(), settings.relayPorts(), settings.region(), settings.passKey(), RandomBytes.secure(),
           new RelayCore.Limits(), System.currentTimeMillis());
@@ -253,6 +250,13 @@ public final class Main {
   }
 
   // The access store's turns and the ban list's looks end, where there's one
+  // A version 2 relay (CRYPTO.md), as the server runs it from its settings. approvals: who may come in at each A1 (the access store, or
+  // the open relay's ban list). now: the time, in milliseconds since 1970.
+  static SealedRelay sealedRelay(Settings settings, Approvals approvals, long now) {
+    return new SealedRelay(settings.controlPort(), settings.relayPorts(), settings.region(), settings.passKey(), settings.staticKeys(),
+        approvals, RandomBytes.secure(), new SecureRandom(), new RelayCore.Limits(), new SealedRelay.Limits(), now);
+  }
+
   private static void stopTurns(AccessStore store, BanList banned) {
     if (store != null) {
       store.stopTurns();

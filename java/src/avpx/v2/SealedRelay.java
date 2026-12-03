@@ -137,6 +137,12 @@ public final class SealedRelay implements Relay {
     STARTS_PER_NETWORK("handshakes started from one network", false),
     SESSIONS_PER_NETWORK("sessions from one network", false),
     SESSIONS_PER_KEY("sessions of one key", true),
+    // A relay that asks for a password (usePassword): a guess over one of its limits, refusal 26. Only a key over its own limit is named:
+    // its own wrong guesses did that (a right one is given back). An address's limit, everyone's and the checks' queue can be met by a
+    // fair friend (a roommate's typos, a flood of strangers), so they name nobody
+    GUESSES_PER_ADDRESS("password guesses from one address", false),
+    GUESSES_PER_KEY("wrong password guesses of one key", true),
+    GUESSES_FROM_EVERYONE("password guesses from everyone, or with the checks' queue full", false),
     NO_GAME("sessions that held no game in time", false);
 
     final String words;

@@ -1090,6 +1090,60 @@ public final class SealedRelayTest {
       same(relay.counts.refused[26], 1L, "a third, from its own address and key: refusal 26, everyone's limit");
     });
 
+    test("a guess over a limit (26) is counted by its limit's name; only a key over its own limit is named, by its alias, never one over "
+        + "an address's or everyone's, which a fair friend can meet (tripped)", () -> {
+      Alias alias = new Alias(bytes(32, 0x6c));
+      SealedRelay.Limits roomy = new SealedRelay.Limits();
+      roomy.everyoneGuessBurst = 100;
+      SealedRelay relay = new SealedRelay(CONTROL, PORTS, REGION, PASS_KEY, KEYS, new OpenApprovals(alias), SeededRandom.of(5),
+          ScriptedRandom.seeded(6), new RelayCore.Limits(), roomy, NOW);
+      relay.usePassword(passwordChecks());   // not started: guesses wait, so the limits alone decide
+
+      // One key from four addresses: its fourth is over the key's own limit
+      Identity guesser = stranger(950);
+
+      for (int i = 0; i < 4; i++) {
+        new Player("10.0.8." + i, 5000, handshakeAs(relay, "10.0.8." + i, 5000, guesser, 950 + i, NOW)).sayRaw(relay,
+            passwordMessage(RELAY_PASSWORD), NOW);
+      }
+
+      same(relay.counts.tripped[SealedRelay.Cap.GUESSES_PER_KEY.ordinal()], 1L, "the key's fourth: its own limit held");
+      String guesserId = Identity.idHex(guesser.p384Public(), guesser.kemPublic());
+      List<String> lines = relay.tick(NOW);
+      ok(lines.stream().anyMatch(line -> line.contains(alias.of(guesserId))), "and it is named, by its alias: " + lines);
+      ok(lines.stream().noneMatch(line -> line.contains(guesserId.substring(0, 32))), "never by its id");
+
+      // Three keys from one address spend its limit; a fourth key from it is refused, counted, and not named
+      for (int i = 0; i < 3; i++) {
+        new Player("10.0.9.1", 5000 + i, handshakeAs(relay, "10.0.9.1", 5000 + i, stranger(960 + i), 960 + i, NOW)).sayRaw(relay,
+            passwordMessage(RELAY_PASSWORD), NOW);
+      }
+
+      Identity friend = stranger(963);
+      new Player("10.0.9.1", 5003, handshakeAs(relay, "10.0.9.1", 5003, friend, 963, NOW)).sayRaw(relay, passwordMessage(RELAY_PASSWORD),
+          NOW);
+      same(relay.counts.tripped[SealedRelay.Cap.GUESSES_PER_ADDRESS.ordinal()], 1L, "the address's fourth: its limit held");
+      String friendId = Identity.idHex(friend.p384Public(), friend.kemPublic());
+      ok(relay.tick(NOW).stream().noneMatch(line -> line.contains(alias.of(friendId))), "and the key that met it isn't named");
+
+      // Everyone's limit: the second guess, from its own address and key, is refused, counted, and not named
+      SealedRelay.Limits tight = new SealedRelay.Limits();
+      tight.everyoneGuessBurst = 1;
+      tight.everyoneGuessRate = 0.001;
+      SealedRelay capped = new SealedRelay(CONTROL, PORTS, REGION, PASS_KEY, KEYS, new OpenApprovals(alias), SeededRandom.of(5),
+          ScriptedRandom.seeded(6), new RelayCore.Limits(), tight, NOW);
+      capped.usePassword(passwordChecks());
+      new Player("10.0.10.1", 5000, handshakeAs(capped, "10.0.10.1", 5000, stranger(970), 970, NOW)).sayRaw(capped,
+          passwordMessage(RELAY_PASSWORD), NOW);
+      Identity late = stranger(971);
+      new Player("10.0.10.2", 5000, handshakeAs(capped, "10.0.10.2", 5000, late, 971, NOW)).sayRaw(capped, passwordMessage(RELAY_PASSWORD),
+          NOW);
+      same(capped.counts.tripped[SealedRelay.Cap.GUESSES_FROM_EVERYONE.ordinal()], 1L, "everyone's limit held");
+      String lateId = Identity.idHex(late.p384Public(), late.kemPublic());
+      ok(capped.tick(NOW).stream().noneMatch(line -> line.contains(alias.of(lateId))), "and the key that met it isn't named");
+      same(relay.counts.refused[26] + capped.counts.refused[26], 3L, "each still refusal 26, its session ended");
+    });
+
     // The limits on one address and one key are for guessing, so a RIGHT password gives its guess back to both, once
     // its check says so; only wrong guesses spend them. Everyone's limit and the checks' queue still count every guess (the CPU)
     test("a RIGHT password gives its address's guess back: four friends behind one address all come in within the minute; three "

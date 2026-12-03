@@ -107,6 +107,18 @@ public final class RelayPassword {
     return guess;
   }
 
+  // The PASSWORD message (PROTOCOL.md section 2, type 16) a game sends, sealed, to give this password: AVPR, version 1, type 16, 0, 0,
+  // the password from byte 8, zeros to the end. The password must be 1 to 52 printable ASCII characters, what guessOf reads.
+  public static byte[] message(char[] password) {
+    return new byte[avpx.relay.Protocol.MESSAGE_BYTES];
+  }
+
+  // Whether typed is the password whose salt, rounds and hash a relay's settings hold (Settings.password): worked out as the relay works
+  // a guess out (Pbkdf2), and compared in the same time whatever they hold. What PBKDF2 gave is wiped; typed is the caller's to wipe.
+  public static boolean isRight(char[] typed, byte[] salt, int iterations, byte[] hash) {
+    return false;
+  }
+
   // Whether two typings of a password are the same (the tool asks twice): compared in the same time whatever they hold (CODING-STANDARD
   // rule 11), every character whole: its two bytes, so two characters a byte would make one (a 't' and one 256 further on) differ
   public static boolean sameTyping(char[] a, char[] b) {

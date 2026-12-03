@@ -3,6 +3,7 @@ package avpx.v2;
 import static avpx.testing.Tests.ok;
 import static avpx.testing.Tests.same;
 import static avpx.testing.Tests.test;
+import static avpx.testing.Tests.throwsAny;
 
 import java.util.HexFormat;
 
@@ -102,6 +103,29 @@ public final class RelayPasswordTest {
           same(RelayPassword.guessOf(changed(good, 9, 0x80)), null, "a byte past 126");
           same(RelayPassword.guessOf(changed(good, 40, 'x')), null, "a character after the zeros begin (a hole in the guess)");
         });
+
+    test("the PASSWORD message a game sends gives back, read as the relay reads it, the very password: 12 characters and 52; one the "
+        + "message can't hold is refused", () -> {
+      for (String p : new String[] {"twelve chars plus", "q".repeat(52)}) {
+        char[] read = RelayPassword.guessOf(RelayPassword.message(p.toCharArray()));
+        same(read == null ? null : new String(read), p, p.length() + " characters, there and back");
+      }
+
+      byte[] m = RelayPassword.message("twelve chars plus".toCharArray());
+      same(m.length, avpx.relay.Protocol.MESSAGE_BYTES, "64 bytes");
+      same(m[5] & 0xff, avpx.relay.Protocol.Type.PASSWORD, "type 16");
+      throwsAny(() -> RelayPassword.message("q".repeat(53).toCharArray()), "53 characters: more than the message holds");
+      throwsAny(() -> RelayPassword.message("tab\there, twelve".toCharArray()), "a tab: not printable ASCII");
+      throwsAny(() -> RelayPassword.message(new char[0]), "none at all");
+    });
+
+    test("a typed password is right only when it works out to the hash the settings hold, with their salt and rounds", () -> {
+      byte[] salt = HexFormat.of().parseHex("00112233445566778899aabbccddeeff");
+      byte[] hash = avpx.crypto.Pbkdf2.derive("twelve chars plus".toCharArray(), salt, 1000);
+      ok(RelayPassword.isRight("twelve chars plus".toCharArray(), salt, 1000, hash), "the password itself: right");
+      ok(!RelayPassword.isRight("twelve chars plut".toCharArray(), salt, 1000, hash), "one character off: wrong");
+      ok(!RelayPassword.isRight("twelve chars plus".toCharArray(), salt, 1001, hash), "the right password, another round count: wrong");
+    });
 
     test("two typings are the same only when every character is: one that differs, a length that differs, and a character past 255 "
         + "that a byte would make the same, all differ", () -> {

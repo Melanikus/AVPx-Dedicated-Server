@@ -348,16 +348,21 @@ to the other: the relay to the game by A2, and the game to the relay by A3.
 - **Forward secrecy:** `ee` and `ekem`, as before.
 - **Key confirmation:** A2's tag is the relay's, and A3's is the game's. Nothing else may be sent before both.
 
-**Who may come in: approval.** A version 2 relay takes approved players only: there's no open mode. A relay open to anyone would need
-a pattern of its own, written here first, and a model of its own (section 14).
+**Who may come in: approval, or an open relay.** A version 2 relay either takes approved players only, as below, or is open (settings
+`"access": "open"`; the owner, 2026-12-02, RULINGS R-ACC-1): any player's key that its ban list doesn't name, by the key or by its
+per-server alias (R-SRV-14), with the caps section 17 lists for a relay anyone can reach. Handshake A is the same pqIK either way: an
+open relay only answers yes at check 2 below for any key not banned. **Open mode has no ProVerif model yet:** its pattern and its model
+(section 14) are a gate before any community release (R-GOAL-9). Until they're written here and proved, what this section and section
+14 prove holds for a relay that approves players, and open mode rests on the code's tests alone.
 - The relay keeps, for each approved player, their id and fingerprint (section 8) and the owner's note of who it is, and nothing
   else about them. They come from the access requests the owner approved (PROTOCOL.md,
   `POST /v1/access-requests`).
 - **The checks on A1, in this order, right after A1's `s` opens:**
   1. the P-384 key is on the curve and not the point at infinity, and the ML-KEM key passes FIPS 203's encapsulation key check
      (refusal 23);
-  2. the id of those 1,665 bytes, the whole SHA-384 of section 8, is an approved player's (refusal 22). Never the 16-byte fingerprint
-     alone (section 8 says why): the fingerprint is for people, in the access code and the owner's decisions.
+  2. the id of those 1,665 bytes, the whole SHA-384 of section 8, is an approved player's (refusal 22); on an open relay, one its ban
+     list doesn't name, by the id or by its alias (refusal 22 too). Never the 16-byte fingerprint alone (section 8 says why): the
+     fingerprint is for people, in the access code and the owner's decisions.
   Either refusal comes before `ss`, before any session is kept, and before A2's work.
 - A refused game is answered with nothing, like every refusal (section 16). Its player learns their state from the list, not from
   the relay. No answer differs, and what the time taken could show, the list already tells anyone with the keys: an A1 naming an

@@ -113,13 +113,18 @@ event IKeys(G, G, bitstring, key, key).
 event IDone(G, G, bitstring, key, key).
 event RKeys(G, G, bitstring, key, key).
 event RDone(G, G, bitstring, key, key).
+(* The player the relay takes, as its ban list knows a player: the PAIR of static keys, P-384 and ML-KEM. A ban names an identity, and an
+   identity is both keys; on an open relay anyone may make a new one at any time, so one key of a banned pair with another key is another
+   player, never the banned one. Added 2026-12-03: queries 4 and 5 asked about the P-384 key alone, so a session by a banned P-384 key
+   with any other ML-KEM key (a new identity, which an open relay takes) read as "false". *)
+event RTaken(G, kempk).
 
 query attacker(secretI).
 query s: G, p: G, h: bitstring, kir: key, kri: key; inj-event(IDone(s, p, h, kir, kri)) ==> inj-event(RKeys(s, p, h, kir, kri)).
 query s: G, h: bitstring, kir: key, kri: key;
   inj-event(RDone(s, exp(g, cdhHonest), h, kir, kri)) ==> inj-event(IKeys(s, exp(g, cdhHonest), h, kir, kri)).
-query s: G, h: bitstring, kir: key, kri: key; event(RDone(s, exp(g, bdh), h, kir, kri)).
-query s: G, h: bitstring, kir: key, kri: key; event(RDone(s, exp(g, b2dh), h, kir, kri)).
+query event(RTaken(exp(g, bdh), kemPub(bkem))).
+query event(RTaken(exp(g, b2dh), kemPub(b2kem))).
 
 (* The game: knows the relay's static keys before it says anything, and holds its own; and the server's password *)
 let Initiator(cdh: exponent, ckem: kemsk, sdhPub: G, skemPub: kempk) =
@@ -248,6 +253,7 @@ let Responder(sdh: exponent, skem: kemsk, pwsalt: salt, pwhash: bitstring) =
   in(c, a3tag: bitstring);
   let m3 = adec(k7, n1, h12, a3tag) in
   if m3 = empty then
+  event RTaken(cdhPub, ckemPub);
   event RDone(sdhPub, cdhPub, h12, kir, kri);
   in(c, sealed: bitstring);
   let msg = adec(kir, n0, empty, sealed) in

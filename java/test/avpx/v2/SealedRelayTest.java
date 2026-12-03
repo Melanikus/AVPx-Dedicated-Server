@@ -1048,12 +1048,12 @@ public final class SealedRelayTest {
           byKey.usePassword(keyChecks);
 
           for (int i = 0; i < 3; i++) {
-            new Player("10.0.1." + i, 5000, handshake(byKey, "10.0.1." + i, 5000, 870, NOW)).sayRaw(byKey, passwordMessage(RELAY_PASSWORD),
+            new Player("10.0.1." + i, 5000, handshakeAs(byKey, "10.0.1." + i, 5000, identity(870), 870 + i, NOW)).sayRaw(byKey, passwordMessage(RELAY_PASSWORD),
                 NOW);
           }
 
           same(keyChecks.waiting(), 3, "one key from three addresses: three taken");
-          new Player("10.0.1.9", 5000, handshake(byKey, "10.0.1.9", 5000, 870, NOW)).sayRaw(byKey, passwordMessage(RELAY_PASSWORD), NOW);
+          new Player("10.0.1.9", 5000, handshakeAs(byKey, "10.0.1.9", 5000, identity(870), 879, NOW)).sayRaw(byKey, passwordMessage(RELAY_PASSWORD), NOW);
           same(byKey.counts.refused[26], 1L, "the same key's fourth, from yet another address: refusal 26");
 
           SealedRelay.Limits roomy = new SealedRelay.Limits();

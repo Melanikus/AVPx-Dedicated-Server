@@ -4,6 +4,7 @@ import avpx.crypto.Hkdf;
 import avpx.relay.AddressHasher;
 import avpx.relay.Networks;
 import avpx.relay.PerSender;
+import avpx.relay.Protocol;
 import avpx.relay.RandomBytes;
 import avpx.relay.Relay;
 import avpx.relay.RelayCore;
@@ -208,6 +209,7 @@ public final class SealedRelay implements Relay {
     String address;
     int port;
     long heardAt;
+    int password = PASSWORD_NOT_GIVEN;           // where its password stands, on a relay that asks for one (below)
     boolean heldAGame;                            // whether a game or a joiner's port has held it yet (tick)
 
     Session(Channel channel, String key, String player, String address, int port, long now) {
@@ -253,6 +255,11 @@ public final class SealedRelay implements Relay {
   private final TokenBucket asks;
   private final PerSender handshakesFromAnAddress;   // ONE SOURCE'S SHARE, above
   private final PerSender asksFromASender;
+  // A relay that asks for a password (usePassword): its checks, and the limits on guessing, made only then. Null on any other relay
+  private PasswordChecks checks;
+  private PerSender guessesFromAnAddress;
+  private PerSender guessesFromAKey;
+  private TokenBucket everyoneGuesses;
   private final PerSender startsFromANetwork;
   private byte[] cookieKey;
   private long cookieKeyMadeAt;
@@ -327,9 +334,56 @@ public final class SealedRelay implements Relay {
     return List.of();
   }
 
-  // The relay's password checks, when its settings ask for a password (Main): null when they don't.
-  // RED: a stand-in that takes them and does nothing with them.
+  // A RELAY'S PASSWORD (a server for friends only; CRYPTO.md section 7). Main hands the relay its checks when
+  // its settings hold a password (Settings.password), and nothing otherwise, and then a relay is as it always was. On a relay that asks:
+  // - a session's PASSWORD message (type 16) is the relay's own, never the core's: one guess a session, handed to the checks' thread
+  //   (PasswordChecks), after three limits: from one address, from one player's key, and from everyone (Limits; past one, refusal 26 and
+  //   the session ends, so it can't go on guessing; a new one costs a whole handshake A);
+  // - its verdict is taken at a turn (tick): right, and the session may host and join; wrong, and the session ends (refusal 24);
+  // - until then, its HOST_OPEN and JOIN are dropped (refusal 25), and the game's own retries carry them once the check is done;
+  // - nothing of this is ever answered, as no refusal is: a wrong password looks like any other refusal, and every guess costs the same work.
+  // The limits are made here, not when the relay is: each draws its own hashing key from bytes, and a relay without a password draws none,
+  // so its cookies and hashes are the very ones they always were.
   public void usePassword(PasswordChecks checks) {
+    this.checks = checks;
+
+    if (checks != null && guessesFromAnAddress == null) {
+      guessesFromAnAddress = new PerSender(limits.guessRate, limits.guessBurst, limits.mostSenders, new AddressHasher(bytes));
+      guessesFromAKey = new PerSender(limits.keyGuessRate, limits.keyGuessBurst, limits.mostSenders, new AddressHasher(bytes));
+      everyoneGuesses = new TokenBucket(limits.everyoneGuessRate, limits.everyoneGuessBurst);
+    }
+  }
+
+  // Where a session's password stands (Session.password)
+  static final int PASSWORD_NOT_GIVEN = 0;
+  static final int PASSWORD_BEING_CHECKED = 1;
+  static final int PASSWORD_RIGHT = 2;
+
+  // A session's PASSWORD message: taken (no answer), or refused, by its number
+  private List<Out> guessed(int localPort, Session s, byte[] message, long now) {
+    char[] guess = RelayPassword.guessOf(message);
+
+    // Not one the relay takes: a relay with no password, a message that isn't a well-formed PASSWORD, a session that has given one
+    // already (one guess a session), or one sent anywhere but the control port
+    if (checks == null || guess == null || s.password != PASSWORD_NOT_GIVEN || localPort != core.controlPort()) {
+      if (guess != null) {
+        Arrays.fill(guess, (char) 0);
+      }
+
+      return refused(27);
+    }
+
+    // The limits, in this order: one address, one key, then everyone (spent only after the two above, as for handshakes), then room in
+    // the checks' queue. ask wipes the guess either way; when it isn't reached, it's wiped here
+    if (!guessesFromAnAddress.allows(s.address, now) || !guessesFromAKey.allows(s.player, now) || !everyoneGuesses.take(now)
+        || !checks.ask(s.key, guess)) {
+      Arrays.fill(guess, (char) 0);
+      end(s);
+      return refused(26);
+    }
+
+    s.password = PASSWORD_BEING_CHECKED;
+    return List.of();
   }
 
   // A cap held (THE CAPS AN OPEN RELAY NEEDS, above): counted by its name. THE ONE PLACE THAT SAYS WHO: player is the key's id where it's
@@ -807,6 +861,23 @@ public final class SealedRelay implements Relay {
     s.heardAt = now;
     counts.opened++;
 
+    // A RELAY'S PASSWORD (usePassword, above): a PASSWORD is the relay's own, never the core's (wiped here as everything opened is); and
+    // while a relay asks for a password, a session's HOST_OPEN and JOIN wait for its password to be right
+    int type = message.length == Protocol.MESSAGE_BYTES ? message[5] & 0xff : -1;
+
+    if (type == Protocol.Type.PASSWORD) {
+      try {
+        return guessed(localPort, s, message, now);
+      } finally {
+        Noise.wipe(message);
+      }
+    }
+
+    if (checks != null && s.password != PASSWORD_RIGHT && (type == Protocol.Type.HOST_OPEN || type == Protocol.Type.JOIN)) {
+      Noise.wipe(message);
+      return refused(25);
+    }
+
     // The message in the clear is a room's token, a joiner's ticket or a pass: wiped once the core has read it, which keeps copies of
     // only what it needs (Protocol.decode copies every field). Secondary's read of the server, 6.2.
     try {
@@ -880,6 +951,26 @@ public final class SealedRelay implements Relay {
     // The owner's revokes first, so a revoked player's sessions end within a turn of the decision (CRYPTO.md section 6)
     for (String player : approvals.takeRevoked()) {
       revoke(player);
+    }
+
+    // A password relay's verdicts since the last turn (usePassword): right, the session may host and join; wrong, it ends (refusal 24).
+    // A session that ended while its guess was checked is gone, and its verdict with it
+    if (checks != null) {
+      for (PasswordChecks.Verdict verdict : checks.take()) {
+        Session s = sessions.get(verdict.session());
+
+        if (s == null) {
+          continue;
+        }
+
+        if (verdict.right()) {
+          s.password = PASSWORD_RIGHT;
+          counts.passwordsRight++;
+        } else {
+          end(s);
+          counts.refused[24]++;
+        }
+      }
     }
 
     // The games next: one that has just ended no longer holds its host's session below
@@ -957,7 +1048,8 @@ public final class SealedRelay implements Relay {
     named.clear();
     notNamed = 0;
     return "version 2: " + c.asked + " cookies asked, " + c.started + " handshakes started, " + c.again + " A2s sent again, " + c.finished
-        + " finished, " + c.ended + " sessions ended, " + c.opened + " sealed messages opened; refused (by CRYPTO.md section 16's numbers): "
+        + " finished, " + c.ended + " sessions ended, " + c.opened + " sealed messages opened, " + c.passwordsRight
+        + " passwords right; refused (by CRYPTO.md section 16's numbers): "
         + (refusals.length() > 0 ? refusals : "none") + "; " + c.overLimit + " over a limit, " + c.noSession + " for no session, " + c.dropped
         + " dropped, " + c.unsealed + " answers with no session dropped unsent, " + c.revoked + " ended by a revoke. Now " + sessions.size()
         + " sessions, " + assembling.size() + " A1s being put together, " + waiting.size() + " waiting for A3; caps that held: "

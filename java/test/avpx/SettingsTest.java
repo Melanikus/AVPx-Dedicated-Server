@@ -40,6 +40,7 @@ public final class SettingsTest {
   private static final String KEY = "5a".repeat(32);
   private static final String PARIS_KEY = "7b".repeat(32);
   private static final String ACCESS = "C:\\AVPx\\access";
+  private static final String BANS = "C:\\AVPx\\access\\banned.txt";
 
   // Stands for a field left out ({ ...x, field: undefined } in the Node tests)
   private static final Object LEAVE_OUT = new Object();
@@ -251,6 +252,61 @@ public final class SettingsTest {
       refused(with(two, "staticKeys", with(keys, "mlkemSeed", LEAVE_OUT)), "no seed");
     });
 
+    test("access: \"approved\" when none is named, or \"open\" (R-ACC-1); an open relay has no access store and may have a ban list, "
+        + "and only protocol 2 is ever open", () -> {
+      Map<String, Object> two = with(relayOnly(), "protocol", 2, "staticKeys", v2Keys());
+      Settings approved = parse(with(two, "accessFolder", ACCESS));
+      ok(!approved.open(), "approved when none is named");
+      same(approved.banList(), "", "with no ban list");
+      ok(!parse(with(two, "access", "approved", "accessFolder", ACCESS)).open(), "approved, named");
+      ok(!parse(relayOnly()).open(), "protocol 1 is never open");
+      Settings open = parse(with(two, "access", "open"));
+      ok(open.open(), "open, with no access folder: it needs none");
+      same(open.accessFolder(), "", "and has none");
+      same(open.banList(), "", "a ban list may be left out");
+      same(parse(with(two, "access", "open", "banList", BANS)).banList(), BANS, "its ban list, as written");
+      throwsWith(() -> parse(with(two, "access", "open", "accessFolder", ACCESS)), "an open relay has no access store",
+          "open, with an access folder");
+      throwsWith(() -> parse(with(two, "accessFolder", ACCESS, "banList", BANS)), "banList is for",
+          "a ban list on a relay that approves players");
+      throwsWith(() -> parse(with(relayOnly(), "access", "open")), "protocol 2 only", "open on protocol 1");
+      throwsWith(() -> parse(with(two, "access", "anyone")), "access must be", "a word it doesn't know");
+      throwsWith(() -> parse(with(two, "access", "approved")), "accessFolder is needed for protocol 2",
+          "approved, named, with no access folder");
+      refused(with(two, "access", "OPEN"), "capitals");
+      refused(with(two, "access", 1), "a number");
+      refused(with(two, "access", "open", "banList", "x".repeat(261)), "a ban list path of 261 characters");
+    });
+
+    test("password: optional, protocol 2 only, its salted slow hash held to what PBKDF2-HMAC-SHA256 gives; the password itself is "
+        + "never there", () -> {
+      Map<String, Object> two = with(relayOnly(), "protocol", 2, "staticKeys", v2Keys(), "access", "open");
+      Map<String, Object> pw = object("salt", "a1".repeat(16), "iterations", 600000, "hash", "b2".repeat(32));
+      same(parse(two).password(), null, "none when it's left out");
+      Settings.Password p = parse(with(two, "password", pw)).password();
+      same(p.salt(), HexFormat.of().parseHex("a1".repeat(16)), "its salt, 16 bytes");
+      same(p.iterations(), 600000, "its rounds");
+      same(p.hash(), HexFormat.of().parseHex("b2".repeat(32)), "its hash, 32 bytes");
+      ok(parse(with(two, "access", "approved", "accessFolder", ACCESS, "password", pw)).password() != null,
+          "a relay that approves players may have one too");
+      throwsWith(() -> parse(with(relayOnly(), "password", pw)), "protocol 2 only", "protocol 1, which has nothing to carry it sealed");
+      refused(with(two, "password", "hunter2"), "a password written as text");
+      refused(with(two, "password", with(pw, "password", "hunter2")), "a name password doesn't have");
+      refused(with(two, "password", with(pw, "salt", LEAVE_OUT)), "no salt");
+      refused(with(two, "password", with(pw, "hash", LEAVE_OUT)), "no hash");
+      refused(with(two, "password", with(pw, "iterations", LEAVE_OUT)), "no rounds");
+      refused(with(two, "password", with(pw, "salt", "a1".repeat(15))), "a salt of 15 bytes");
+      refused(with(two, "password", with(pw, "salt", "00".repeat(16))), "a salt of all 0");
+      refused(with(two, "password", with(pw, "salt", "A1".repeat(16))), "a salt in capitals");
+      refused(with(two, "password", with(pw, "hash", "b2".repeat(31))), "a hash of 31 bytes");
+      refused(with(two, "password", with(pw, "hash", "00".repeat(32))), "a hash of all 0");
+      refused(with(two, "password", with(pw, "iterations", 99999)), "99,999 rounds");
+      same(parse(with(two, "password", with(pw, "iterations", 100000))).password().iterations(), 100000, "100,000 is the least");
+      same(parse(with(two, "password", with(pw, "iterations", 10000000))).password().iterations(), 10000000, "10,000,000 the most");
+      refused(with(two, "password", with(pw, "iterations", 10000001)), "one round more");
+      refused(with(two, "password", with(pw, "iterations", "600000")), "rounds written as text");
+    });
+
     test("a version 2 relay's public keys in list.relays: both or neither, each a real key, and the list's own from staticKeys", () -> {
       HexFormat hex = HexFormat.of();
       String parisP384 = hex.formatHex(P384.encode((ECPublicKey) P384.generate(ScriptedRandom.seeded(50)).getPublic()));
@@ -306,10 +362,11 @@ public final class SettingsTest {
       }
 
       Map<String, Object> most = object("region", "virginia-longest", "passKey", KEY, "relayAddress", "255.255.255.255", "controlPort",
-          65535, "relayPorts", "61000-64999", "logFile", longPath, "protocol", 2, "staticKeys", keys, "accessFolder", longPath, "list",
+          65535, "relayPorts", "61000-64999", "logFile", longPath, "protocol", 2, "staticKeys", keys, "access", "approved", "accessFolder",
+          longPath, "password", object("salt", "a1".repeat(16), "iterations", 10000000, "hash", "b2".repeat(32)), "list",
           object("address", "255.255.255.255", "port", 65535, "certFile", longPath, "keyFile", longPath, "relays", relays));
       String compact = Stringify.text(most);
-      same(compact.length(), 55119, "the worst case Settings.java gives, written with no spaces");
+      same(compact.length(), 55290, "the worst case Settings.java gives, written with no spaces");
       doesNotThrow(() -> Settings.parse(compact.getBytes(StandardCharsets.US_ASCII)), "it's read");
 
       // The same with a line end and 8 spaces after every { and every comma: more than a person writing it by hand would put in

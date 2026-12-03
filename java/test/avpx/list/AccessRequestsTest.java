@@ -4,12 +4,14 @@ import static avpx.testing.Tests.ok;
 import static avpx.testing.Tests.same;
 import static avpx.testing.Tests.test;
 
+import avpx.access.AccessAnswers;
 import avpx.access.AccessStore;
 import avpx.crypto.MlKem;
 import avpx.crypto.P384;
 import avpx.list.Routes.Answer;
 import avpx.testing.ScriptedRandom;
 import avpx.v2.Identity;
+import avpx.v2.OpenApprovals;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.FileSystems;
@@ -21,6 +23,7 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.BooleanSupplier;
 import java.util.stream.Stream;
 
@@ -44,12 +47,12 @@ public final class AccessRequestsTest {
     return "{\"v\":1,\"name\":\"" + name + "\",\"key\":\"" + key + "\"}";
   }
 
-  private static Answer post(AccessStore store, String body) {
+  private static Answer post(AccessAnswers store, String body) {
     return post(store, body, () -> true);
   }
 
   // With the list's day limits on new requests saying newAllowed
-  private static Answer post(AccessStore store, String body, BooleanSupplier newAllowed) {
+  private static Answer post(AccessAnswers store, String body, BooleanSupplier newAllowed) {
     return AccessRequests.handle(store, "POST", "", body.getBytes(StandardCharsets.ISO_8859_1), NOW, newAllowed);
   }
 
@@ -60,7 +63,7 @@ public final class AccessRequestsTest {
     return m;
   }
 
-  private static void refused(AccessStore store, String body, int status, String word, String why) {
+  private static void refused(AccessAnswers store, String body, int status, String word, String why) {
     Answer a = post(store, body);
     same(a.status(), status, why + ": its status");
     same(a.body(), said("error", word), why + ": " + word);
@@ -123,6 +126,32 @@ public final class AccessRequestsTest {
       } finally {
         remove(folder);
       }
+    });
+
+    test("an open relay (R-ACC-1): any key its ban list doesn't name is approved at once, and a banned one refused; nothing is kept, "
+        + "so the day's limit on new requests is never asked; and the body is held to its shape all the same", () -> {
+      OpenApprovals bans = new OpenApprovals();
+      AccessAnswers open = AccessAnswers.open(bans);
+      Identity stranger = identity(20);
+      Identity banned = identity(30);
+      bans.banned(Set.of(Identity.idHex(banned.p384Public(), banned.kemPublic())));
+      int[] asked = {0};
+      BooleanSupplier countAsked = () -> {
+        asked[0]++;
+        return false;
+      };
+      Answer a = post(open, body("Stranger", key(stranger)), countAsked);
+      Map<String, Object> want = said("fp", Identity.fingerprintHex(stranger.p384Public(), stranger.kemPublic()));
+      want.put("state", "approved");
+      same(a.status(), 200, "200");
+      same(a.body(), want, "approved at once: no code, nobody's decision");
+      same(post(open, body("Banned", key(banned)), countAsked).body().get("state"), "refused", "a key the ban list names: refused");
+      same(asked[0], 0, "the day's limit on new requests was never asked: nothing is kept, so nothing is new");
+      refused(open, "{}", 400, "shape", "a body that isn't {v, name, key}");
+      refused(open, body(" A", key(stranger)), 400, "name", "a name that breaks the rules");
+      refused(open, body("A", key(stranger).substring(4)), 400, "key", "a key 4 letters short");
+      bans.banned(Set.of());
+      same(post(open, body("Banned", key(banned))).body().get("state"), "approved", "taken off the ban list: approved again");
     });
 
     test("no store: closed (503); any method but POST: 405", () -> {

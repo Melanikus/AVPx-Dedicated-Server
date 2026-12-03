@@ -1,5 +1,6 @@
 package avpx.list;
 
+import avpx.access.AccessAnswers;
 import avpx.access.AccessStore;
 import avpx.crypto.MlKem;
 import avpx.crypto.P384;
@@ -35,6 +36,8 @@ import java.util.regex.Pattern;
 // - Approval itself gives nothing until handshake A proves the player holds those keys (CRYPTO.md section 6). And with no pin on the list
 //   yet (#175), the access code the game shows, read to the owner by another way, is what stops a key swapped on the way from ever being
 //   approved: the owner's approve refuses unless exactly one waiting request matches the code they were told.
+// - ON AN OPEN RELAY (the owner, 2026-12-02, RULINGS R-ACC-1) the same body is read the same way, but the answer is at once and nothing is
+//   kept (AccessAnswers.open): "approved" for any key the ban list doesn't name, "refused" for one it does.
 final class AccessRequests {
   private AccessRequests() {
   }
@@ -59,7 +62,7 @@ final class AccessRequests {
   }
 
   // newAllowed: whether the sender may make one more new request now (AccessLimits.allowsNew, under the list's lock), asked by the store
-  static Routes.Answer handle(AccessStore store, String method, String query, byte[] body, long now, BooleanSupplier newAllowed) {
+  static Routes.Answer handle(AccessAnswers store, String method, String query, byte[] body, long now, BooleanSupplier newAllowed) {
     if (!method.equals("POST")) {
       return answer(405, "error", "shape");
     }

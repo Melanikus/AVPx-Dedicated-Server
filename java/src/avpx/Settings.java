@@ -41,10 +41,19 @@ import java.util.regex.Pattern;
 //   protocol       which protocol the relay speaks                   1 (PROTOCOL.md) or 2 (CRYPTO.md); default 1. One only: version 2
 //                                                                    is a new deployment, with no mixing of the two
 //   staticKeys     the relay's static keys, for protocol 2           an object, below; required for protocol 2, refused for 1
-//   accessFolder   the access store's folder (AccessStore.java)      a path, or "" for none; default "". Required for protocol 2,
-//                                                                    which takes approved players only (CRYPTO.md section 6). With
-//                                                                    none, the list answers access requests "closed". The deploy makes
-//                                                                    it, owned by the server's user, 0700
+//   access         who may play here, with protocol 2                "approved" (only the players the owner approved, through the access
+//                                                                    store) or "open" (anyone, by the key their game sends by itself,
+//                                                                    unless the ban list names it: the owner, 2026-12-02, RULINGS
+//                                                                    R-ACC-1); default "approved". "open" only with protocol 2
+//   accessFolder   the access store's folder (AccessStore.java)      a path, or "" for none; default "". Required for protocol 2 with
+//                                                                    "access": "approved" (CRYPTO.md section 6); not used when open.
+//                                                                    With none, the list answers access requests "closed". The deploy
+//                                                                    makes it, owned by the server's user, 0700
+//   banList        an open relay's ban list (access/BanList.java)    a path, or "" for none; default "". Only with "access": "open". A
+//                                                                    plain file the operator keeps: one key a line, explained at its top
+//   password       an optional password, for protocol 2              an object, below; leave it out for none. The game sends the password
+//                                                                    sealed inside its handshake-A session, never in clear; the file
+//                                                                    holds only its salted slow hash
 //   list           the list, if this machine runs it                 an object, below; leave it out on a machine that doesn't
 //
 // The static keys (CRYPTO.md section 4) prove the relay in handshake A; their public halves go in the signed directory.
@@ -52,6 +61,12 @@ import java.util.regex.Pattern;
 //   p384Private    its P-384 private key's number                    96 hex digits, small letters
 //   p384Public     its P-384 public key (04, then x and y)           194 hex digits; it must be p384Private's own (P384.pair)
 //   mlkemSeed      its ML-KEM-1024 key's seed, FIPS 203's d then z   128 hex digits: the key pair is made from it each start
+//
+// The password (the owner, 2026-12-02: optional, "if you want to make only for your friends"): never the password itself, only its
+// PBKDF2-HMAC-SHA256 hash (Java SE's own), which java/tools/MakePassword.java makes from the password the operator types:
+//   salt           16 random bytes, new for each password            32 hex digits, small letters, not all 0
+//   iterations     how many rounds PBKDF2 runs                       100,000 to 10,000,000
+//   hash           PBKDF2's 32 bytes for the password and salt       64 hex digits, small letters, not all 0
 //
 // The list:
 //   address        the address the HTTPS list listens on             an IPv4 address, default "0.0.0.0"
@@ -72,6 +87,7 @@ public final class Settings {
   private static final Set<String> NAMES = Set.of("region", "passKey", "relayAddress", "controlPort", "relayPorts", "logFile", "protocol",
       "staticKeys", "accessFolder", "list");
   private static final Set<String> STATIC_KEY_NAMES = Set.of("p384Private", "p384Public", "mlkemSeed");
+  private static final Set<String> PASSWORD_NAMES = Set.of("salt", "iterations", "hash");
   private static final Pattern HEX = Pattern.compile("[0-9a-f]*");
   private static final Set<String> LIST_NAMES = Set.of("address", "port", "certFile", "keyFile", "relays");
   private static final Set<String> RELAY_NAMES = Set.of("region", "host", "port", "passKey", "p384", "mlkem");
@@ -86,10 +102,14 @@ public final class Settings {
   private static final int MOST_HOST_LENGTH = 63;
   private static final int MOST_PATH_LENGTH = 260;
   // 16 relays, each with every field at its longest and both public keys (15 of them: the list's own takes its keys from staticKeys),
-  // and every other setting at its longest, come to 55,119 bytes written with no spaces. 64 KB leaves room for the spaces and line ends
+  // and every other setting at its longest, come to 55,290 bytes written with no spaces. 64 KB leaves room for the spaces and line ends
   // a person puts in (SettingsTest.java checks both fit).
   private static final int MOST_SETTINGS_BYTES = 64 * 1024;
   private static final int MOST_NAME_SHOWN = 40;
+  public static final int PASSWORD_SALT_BYTES = 16;
+  public static final int PASSWORD_HASH_BYTES = 32;
+  public static final int LEAST_PASSWORD_ITERATIONS = 100_000;
+  public static final int MOST_PASSWORD_ITERATIONS = 10_000_000;
 
   // The file's own object, the list's object in it, the list of relays in that, and each relay's object
   private static final int FILE_DEPTH = 4;
@@ -113,6 +133,10 @@ public final class Settings {
     }
   }
 
+  // A password's salted slow hash (PBKDF2-HMAC-SHA256), as the settings hold it. The arrays are the record's own: never changed.
+  public record Password(byte[] salt, int iterations, byte[] hash) {
+  }
+
   // The list's own settings, if this machine runs the list
   public record ListSettings(String address, int port, String certFile, String keyFile, List<Listings.Relay> relays) {
   }
@@ -125,11 +149,14 @@ public final class Settings {
   private final String logFile;
   private final int protocol;
   private final HandshakeA.RelayKeys staticKeys;
+  private final boolean open;
   private final String accessFolder;
+  private final String banList;
+  private final Password password;
   private final ListSettings list;
 
   private Settings(String region, byte[] passKey, String relayAddress, int controlPort, int[] relayPorts, String logFile, int protocol,
-      HandshakeA.RelayKeys staticKeys, String accessFolder, ListSettings list) {
+      HandshakeA.RelayKeys staticKeys, boolean open, String accessFolder, String banList, Password password, ListSettings list) {
     this.region = region;
     this.passKey = passKey;
     this.relayAddress = relayAddress;
@@ -138,13 +165,31 @@ public final class Settings {
     this.logFile = logFile;
     this.protocol = protocol;
     this.staticKeys = staticKeys;
+    this.open = open;
     this.accessFolder = accessFolder;
+    this.banList = banList;
+    this.password = password;
     this.list = list;
   }
 
-  // The access store's folder, or "" for none (only with protocol 1)
+  // Whether anyone may play here ("access": "open"), or only the players the owner approved
+  public boolean open() {
+    return open;
+  }
+
+  // The access store's folder, or "" for none (protocol 1, or an open relay)
   public String accessFolder() {
     return accessFolder;
+  }
+
+  // An open relay's ban list file, or "" for none
+  public String banList() {
+    return banList;
+  }
+
+  // The password's salted slow hash, or null for none
+  public Password password() {
+    return password;
   }
 
   // 1 or 2
@@ -280,6 +325,36 @@ public final class Settings {
       Arrays.fill(number, (byte) 0);
       Arrays.fill(seed, (byte) 0);
     }
+  }
+
+  // Bytes from exactly 2 hex digits (small letters) for each, never all 0
+  private static byte[] passwordBytes(Object value, String name, int bytes) throws Refused {
+    if (!(value instanceof String text) || text.length() != 2 * bytes || !HEX.matcher(text).matches() || ALL_ZERO.matcher(text).matches()) {
+      throw new Refused(name + " must be " + (2 * bytes) + " hex digits, small letters, and not all 0 (java/tools/MakePassword.java "
+          + "makes it)");
+    }
+
+    return HexFormat.of().parseHex(text);
+  }
+
+  // A password's salted slow hash, each part held to what it must be
+  private static Password password(Object value) throws Refused {
+    Map<String, Object> given = value instanceof Map ? Json.object(value) : null;
+
+    if (given == null) {
+      throw new Refused("password must be an object: java/tools/MakePassword.java makes it");
+    }
+
+    onlyKnown(given, PASSWORD_NAMES, " in password");
+    byte[] salt = passwordBytes(given.get("salt"), "password.salt", PASSWORD_SALT_BYTES);
+    Object rounds = given.get("iterations");
+
+    if (!(rounds instanceof Long n) || n < LEAST_PASSWORD_ITERATIONS || n > MOST_PASSWORD_ITERATIONS) {
+      throw new Refused("password.iterations must be a whole number from " + LEAST_PASSWORD_ITERATIONS + " to " + MOST_PASSWORD_ITERATIONS);
+    }
+
+    byte[] hash = passwordBytes(given.get("hash"), "password.hash", PASSWORD_HASH_BYTES);
+    return new Password(salt, n.intValue(), hash);
   }
 
   // Another version 2 relay's two static public keys, from its list.relays entry: both or neither (neither is a version 1 relay). Each
@@ -460,15 +535,45 @@ public final class Settings {
     }
 
     HandshakeA.RelayKeys keys = protocol == 2 ? staticKeys(given.get("staticKeys")) : null;
-    String accessFolder = path(given.get("accessFolder"), "accessFolder", false);
+    Object accessGiven = given.getOrDefault("access", "approved");
 
-    // A version 2 relay takes approved players only (CRYPTO.md section 6): with no store to ask, it could take nobody
-    if (protocol == 2 && accessFolder.isEmpty()) {
-      throw new Refused("accessFolder is needed for protocol 2, which takes approved players only: the deploy makes it (deploy/README.md)");
+    if (!"approved".equals(accessGiven) && !"open".equals(accessGiven)) {
+      throw new Refused("access must be \"approved\" or \"open\"");
     }
 
+    boolean open = "open".equals(accessGiven);
+
+    if (open && protocol != 2) {
+      throw new Refused("\"access\": \"open\" is for protocol 2 only, where every player's key is proved in handshake A");
+    }
+
+    String accessFolder = path(given.get("accessFolder"), "accessFolder", false);
+    String banList = path(given.get("banList"), "banList", false);
+
+    // A version 2 relay that approves players (CRYPTO.md section 6) needs its store: with none to ask, it could take nobody. An open one
+    // has no store, and a ban list only it reads
+    if (protocol == 2 && !open && accessFolder.isEmpty()) {
+      throw new Refused("accessFolder is needed for protocol 2 with \"access\": \"approved\", which takes approved players only: the "
+          + "deploy makes it (deploy/README.md)");
+    }
+
+    if (open && !accessFolder.isEmpty()) {
+      throw new Refused("accessFolder is for \"access\": \"approved\"; an open relay has no access store");
+    }
+
+    if (!open && !banList.isEmpty()) {
+      throw new Refused("banList is for \"access\": \"open\"; a relay that approves players takes them back through the access store");
+    }
+
+    // The password travels only inside a version 2 session, sealed (CRYPTO.md); version 1 has none to carry it
+    if (protocol != 2 && given.containsKey("password")) {
+      throw new Refused("password is for protocol 2 only, where the game sends it sealed inside its handshake-A session");
+    }
+
+    Password password = given.containsKey("password") ? password(given.get("password")) : null;
     ListSettings list = given.containsKey("list") ? parseList(given.get("list"), ownRegion, ownKey, keys) : null;
-    return new Settings(ownRegion, ownKey, relayAddress, controlPort, relayPorts, logFile, protocol, keys, accessFolder, list);
+    return new Settings(ownRegion, ownKey, relayAddress, controlPort, relayPorts, logFile, protocol, keys, open, accessFolder, banList,
+        password, list);
   }
 
   // The settings from a file. At most MOST_SETTINGS_BYTES are read, so a file that's far too big is never read whole.

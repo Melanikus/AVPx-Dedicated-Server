@@ -106,7 +106,7 @@ import java.util.regex.Pattern;
 // ever for someone to write to it, and Java has no way to open without waiting), or a disk that has stopped. So a watch, on a second
 // thread, stops the server if a turn hasn't finished in 60 s: systemd starts it again, and a named pipe is then refused before it's
 // opened, as anything but a plain file is.
-public final class AccessStore implements Approvals {
+public final class AccessStore implements Approvals, AccessAnswers {
   public static final String STORE_FILE = "requests.json";
   public static final int MOST_WAITING = 1000;
   public static final int MOST_RECORDS = 10000;
@@ -250,14 +250,14 @@ public final class AccessStore implements Approvals {
   }
 
   // What's under a name, never through a link: with its owner and mode where the file system has them
-  private static BasicFileAttributes look(Path path) throws IOException {
+  static BasicFileAttributes look(Path path) throws IOException {
     return posix() ? Files.readAttributes(path, PosixFileAttributes.class, LinkOption.NOFOLLOW_LINKS)
         : Files.readAttributes(path, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
   }
 
   // Enough to know a file again: its kind, its number on the disk (Java's fileKey: on Linux the device and inode), its size and its time.
   // Two looks that give the same are taken as the same file, unchanged.
-  private static String what(BasicFileAttributes a) {
+  static String what(BasicFileAttributes a) {
     String kind = a.isRegularFile() ? "file" : a.isDirectory() ? "folder" : a.isSymbolicLink() ? "link" : "other";
     return kind + " " + a.fileKey() + " " + a.size() + " " + a.lastModifiedTime().toMillis();
   }
@@ -350,7 +350,7 @@ public final class AccessStore implements Approvals {
   // this server makes, in the access folder, which is deleted again at once. Never Java's user.name, which a -Duser.name on the command
   // line would change (the review's 3.2). "" where there are no owners to check. Throws if the file can't be made: then the folder isn't
   // one this server may write, so it isn't the server's own.
-  private static String processUser(Path folder) throws IOException {
+  static String processUser(Path folder) throws IOException {
     if (!posix()) {
       return "";
     }
@@ -487,6 +487,7 @@ public final class AccessStore implements Approvals {
   // above). A player the store has gets their state, and keeps the name they first asked with. A new one is kept as waiting, if there's
   // room, and if newAllowed says yes: the list's limit on new requests from the sender's address and network (AccessLimits.java), asked
   // only here, for a request that would be kept, so a player asking again never uses it up.
+  @Override
   public Reply request(String fingerprint, String id, String name, long now, BooleanSupplier newAllowed) {
     if (!isFingerprint(fingerprint) || !isId(id) || !id.startsWith(fingerprint) || !isName(name)) {
       throw new IllegalArgumentException("AccessStore.request: a fingerprint, id and name the list has checked");

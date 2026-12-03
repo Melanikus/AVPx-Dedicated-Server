@@ -2,7 +2,7 @@ package avpx.list;
 
 import avpx.Fatal;
 import avpx.Settings;
-import avpx.access.AccessStore;
+import avpx.access.AccessAnswers;
 import avpx.relay.AddressHasher;
 import avpx.relay.PerSender;
 import avpx.relay.RandomBytes;
@@ -133,7 +133,7 @@ public final class ListServer {
   private final PerSender lists;
   private final AccessLimits accessLimits;
   private final TokenBucket everyone;
-  private final AccessStore access;
+  private final AccessAnswers access;
   private final Map<String, Integer> open = new HashMap<>();
 
   private final Semaphore slots = new Semaphore(MOST_CONNECTIONS);
@@ -144,7 +144,7 @@ public final class ListServer {
   private volatile boolean running = true;
   private volatile boolean failed;
 
-  private ListServer(Listings listings, AccessStore access, Consumer<String> log, LongSupplier now, Runnable whenFailed, ServerSocket server,
+  private ListServer(Listings listings, AccessAnswers access, Consumer<String> log, LongSupplier now, Runnable whenFailed, ServerSocket server,
       Path certFile, Path keyFile, Certificates.Loaded certificate) {
     this.listings = listings;
     this.access = access;
@@ -163,10 +163,11 @@ public final class ListServer {
   }
 
   // Reads the certificate, opens the HTTPS port, and starts. settings: the list's settings (its address, port and certificate files).
-  // listings: what it serves. access: the access store, or null for none (its call is then "closed"). log: where its lines go. now: the
-  // time in milliseconds since 1970-01-01 UTC. whenFailed: what to do if one of its timers stops on an error nobody expected
-  // (avpx/Fatal.java), once: Main stops the server, for systemd to start it again.
-  public static ListServer start(Settings.ListSettings settings, Listings listings, AccessStore access, Consumer<String> log,
+  // listings: what it serves. access: who answers access requests (the access store, or an open relay's answers: AccessAnswers.java), or
+  // null for none (its call is then "closed"). log: where its lines go. now: the time in milliseconds since 1970-01-01 UTC. whenFailed:
+  // what to do if one of its timers stops on an error nobody expected (avpx/Fatal.java), once: Main stops the server, for systemd to
+  // start it again.
+  public static ListServer start(Settings.ListSettings settings, Listings listings, AccessAnswers access, Consumer<String> log,
       LongSupplier now, Runnable whenFailed) throws CertificateProblem, IOException {
     Path certFile = Path.of(settings.certFile());
     Path keyFile = Path.of(settings.keyFile());

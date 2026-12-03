@@ -35,6 +35,8 @@ public final class AllTests {
     avpx.list.ServersLineTest.register();
     Tests.file("AccessStoreTest");
     avpx.access.AccessStoreTest.register();
+    Tests.file("BanListTest");
+    avpx.access.BanListTest.register();
     Tests.file("HttpTest");
     avpx.list.HttpTest.register();
     Tests.file("SettingsTest");

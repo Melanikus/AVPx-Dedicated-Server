@@ -247,11 +247,14 @@ all_cases() {
   # Run as open-relay.sh runs it, under umask 077 (for its own root-only work folder): the release folder is still one the service's user
   # can enter, and its jars ones it can read. The service runs as avpx with the release as its working folder, so a root-only one stops it
   # at the start (status 200/CHDIR) and every deploy run that way would roll back
+  # (and a machine's first deploy, with no releases folder yet: the same mkdir makes that one, and it must be enterable too)
   machine "$C1" "$PIN" one
-  if (umask 077 && deploy "$s" "$C1" "$(sha_of one)") && [ "$(stat -c %a "$m/root/opt/avpx/releases/$C1")" = 755 ] \
+  rm -rf "$m/root/opt/avpx/releases"
+  if (umask 077 && deploy "$s" "$C1" "$(sha_of one)") && [ "$(stat -c %a "$m/root/opt/avpx/releases")" = 755 ] \
+    && [ "$(stat -c %a "$m/root/opt/avpx/releases/$C1")" = 755 ] \
     && [ "$(stat -c %a "$m/root/opt/avpx/releases/$C1/avpx-server.jar")" = 644 ] \
     && [ "$(stat -c %a "$m/root/opt/avpx/releases/$C1/avpx-smoke.jar")" = 644 ]; then :
-  else no 'run under umask 077, the release folder is 0755 and its jars 0644: the service user can enter it and read them'; fi
+  else no 'run under umask 077, on a first deploy, the releases folder and the release are 0755 and its jars 0644: the service user can enter and read them'; fi
 
   # A release folder an earlier run left root-only (0700, its jars 0600), holding the very jars: reused, and put right
   machine "$C1" "$PIN" one
@@ -301,7 +304,9 @@ s/^work=\$(mktemp -d "\$root\/var\/lib\/avpx-deploy\.XXXXXXXXXX")$/work=$(mktemp
 s/ --setenv=HOME="\$work"//
 s/^  \[ -f "\$1" \] && \[ ! -L "\$1" \] && .*$/  [ -f "$1" ] \&\& [ ! -L "$1" ]/
 s/^  \[ -f "\$1" \] && \[ ! -L "\$1" \] && .*$/  true/
-s/^flock -n 8 || refuse/true || refuse/'
+s/^flock -n 8 || refuse/true || refuse/
+s/^umask 022$/true/
+s/^chmod 0755 "\$release"$/true/'
 echo "$breaks" | while IFS= read -r edit; do
   sed "$edit" "$script" > "$work/broken.sh"
   if cmp -s "$work/broken.sh" "$script"; then echo "TAKE-OUT CAN'T RUN, its text isn't in the script: $edit"; exit 1; fi

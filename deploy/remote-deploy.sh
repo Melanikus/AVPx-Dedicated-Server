@@ -38,6 +38,11 @@ set -eu
 # Every pattern below means bytes, whatever the machine's language
 LC_ALL=C
 export LC_ALL
+# What this puts in place is for the service's own user to read and run, so its files are made with a umask of its own, whatever its
+# caller's: open-relay.sh runs it under umask 077, for its own root-only work folder, and a release folder made that way is root's alone,
+# which stops the service at its start (status 200/CHDIR: it can't enter its working folder). What must stay root-only is made so by
+# name: the work folder, below.
+umask 022
 
 root=${AVPX_DEPLOY_ROOT:-}
 releases="$root/opt/avpx/releases"
@@ -132,8 +137,12 @@ if [ -e "$release" ]; then
 else
   mkdir -p "$release"
   cp "$tree/java/build/avpx-server.jar" "$tree/java/build/avpx-smoke.jar" "$release/"
-  chmod 0644 "$release/avpx-server.jar" "$release/avpx-smoke.jar"
 fi
+
+# The service's user enters the release folder (its working folder) and reads the jars: the modes are set by name, on a folder made just
+# now and on one an earlier run left (it may have been made under another umask, as above)
+chmod 0755 "$release"
+chmod 0644 "$release/avpx-server.jar" "$release/avpx-smoke.jar"
 
 if [ -n "$new_jdk" ]; then
   [ -L "$jdk" ] || [ ! -e "$jdk" ] || refuse "$jdk must be a link to a JDK's own folder, so it can be moved"

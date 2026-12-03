@@ -43,6 +43,10 @@ public final class AllTests {
     avpx.SettingsTest.register();
     Tests.file("HkdfTest");
     avpx.crypto.HkdfTest.register();
+    Tests.file("Pbkdf2Test");
+    avpx.crypto.Pbkdf2Test.register();
+    Tests.file("RelayPasswordTest");
+    avpx.v2.RelayPasswordTest.register();
     Tests.file("PrimitivesTest");
     avpx.crypto.PrimitivesTest.register();
     Tests.file("SymmetricKatTest");

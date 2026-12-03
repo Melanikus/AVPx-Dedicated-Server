@@ -75,6 +75,7 @@ public final class Listings {
 
   private final Map<String, Relay> relays = new LinkedHashMap<>();
   private final String ownRegion;
+  private final boolean open;   // this server is open: anyone it hasn't banned may play, with no access request (added 2026-12-03)
   private final RandomBytes random;
   final Map<String, Entry> byGame = new LinkedHashMap<>();   // by "region code", the first listed first
   private long statsAt;
@@ -89,7 +90,14 @@ public final class Listings {
   // ownRegion: the region of the relay this same server runs, beside the list (Main.java), which GET /v1/relay-keys with no query
   // answers for: a game with only a servers.cfg line knows this machine's address, not its relay's region (CRYPTO.md section 12.2)
   public Listings(List<Relay> relays, String ownRegion, RandomBytes random, long now) {
+    this(relays, ownRegion, false, random, now);
+  }
+
+  // open (added 2026-12-03 for the AvP port): this server is open (Settings.open()), so GET /v1/relay-keys says so for its own relay, and
+  // a game sends it no access request: its relay lets in any key it hasn't banned, and checks that itself as a player hosts or joins
+  public Listings(List<Relay> relays, String ownRegion, boolean open, RandomBytes random, long now) {
     this.ownRegion = ownRegion;
+    this.open = open;
 
     for (Relay r : relays) {
       this.relays.put(r.region(), new Relay(r.region(), r.host(), r.port(), r.passKey().clone(), r.p384() == null ? null : r.p384().clone(),

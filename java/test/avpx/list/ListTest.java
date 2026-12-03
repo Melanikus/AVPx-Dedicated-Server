@@ -434,6 +434,26 @@ public final class ListTest {
       matches(lines.get(0), "relay keys given 0 times, and 1 times not found", "counted as not found");
     });
 
+    // Added 2026-12-03 for the AvP port: an open server needs no access request, so its relay's keys say it's open, and a game sends none
+    test("GET /v1/relay-keys says \"open\":1 for an open server's own relay, after its keys, and leaves it out otherwise", () -> {
+      List<Listings.Relay> relays = new ArrayList<>(RELAYS);
+      relays.set(1, new Listings.Relay("paris", "paris.relay.example.net", 27500, KEYS.get("paris"), bytes(97, 4), bytes(1568, 9)));
+      relays.set(2, new Listings.Relay(relays.get(2).region(), "other.relay.example.net", 27500, KEYS.get("paris"), bytes(97, 6),
+          bytes(1568, 7)));
+      Listings open = new Listings(relays, "paris", true, SeededRandom.of(5), NOW);
+      String own = Json.write(call(open, "GET", null, "", NOW, "/v1/relay-keys").body());
+      ok(own.startsWith("{\"region\":\"paris\",\"p384\":\"") && own.endsWith("\",\"open\":1}"),
+          "an open server's own relay: \"open\":1, after its region and its two keys");
+      same(Json.write(call(open, "GET", null, "region=paris", NOW, "/v1/relay-keys").body()), own, "the very answer ?region=paris gives");
+      String other = Json.write(call(open, "GET", null, "region=" + relays.get(2).region(), NOW, "/v1/relay-keys").body());
+      ok(other.startsWith("{\"region\":") && !other.contains("open"), "another relay the list knows isn't this server's, so it says nothing of it");
+      Listings closed = new Listings(relays, "paris", false, SeededRandom.of(5), NOW);
+      ok(!Json.write(call(closed, "GET", null, "", NOW, "/v1/relay-keys").body()).contains("open"),
+          "a server that isn't open leaves the field out, so its answer is byte for byte what it was");
+      ok(!Json.write(call(new Listings(relays, "paris", SeededRandom.of(5), NOW), "GET", null, "", NOW, "/v1/relay-keys").body()).contains("open"),
+          "and a list made without saying is not open");
+    });
+
     test("GET /v1/relay-keys's query is nothing, or exactly region= and a region, with no body, and GET is its only call", () -> {
       List<Listings.Relay> relays = new ArrayList<>(RELAYS);
       relays.set(1, new Listings.Relay("paris", "paris.relay.example.net", 27500, KEYS.get("paris"), bytes(97, 4), bytes(1568, 9)));

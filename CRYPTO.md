@@ -348,12 +348,14 @@ to the other: the relay to the game by A2, and the game to the relay by A3.
 - **Forward secrecy:** `ee` and `ekem`, as before.
 - **Key confirmation:** A2's tag is the relay's, and A3's is the game's. Nothing else may be sent before both.
 
-**Who may come in: approval, or an open relay.** A version 2 relay either takes approved players only, as below, or is open (settings
-`"access": "open"`, added 2026-12-02): any player's key that its ban list doesn't name, by the key or by its per-server alias, with
+**Who may come in: an open relay, or approval (legacy).** A version 2 relay is open by default (settings `"access": "open"`, added
+2026-12-02): any player's key that its ban list doesn't name, by the key or by its per-server alias, with
 the caps section 17 lists for a relay anyone can reach. Handshake A is the same pqIK either way: an
 open relay only answers yes at check 2 below for any key not banned. **Open mode has no ProVerif model yet:** its pattern and its model
 (section 14) are a gate before any community release. Until they're written here and proved, what this section and section
 14 prove holds for a relay that approves players, and open mode rests on the code's tests alone.
+- **Approval, as below, is legacy** (`"access": "approved"`): games since 2026-12-02 show no access code, so a relay that approves
+  players takes no new one.
 - The relay keeps, for each approved player, their id and fingerprint (section 8) and the owner's note of who it is, and nothing
   else about them. They come from the access requests the owner approved (PROTOCOL.md,
   `POST /v1/access-requests`).

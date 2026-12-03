@@ -274,7 +274,7 @@ public final class SettingsTest {
       throwsWith(() -> parse(with(two, "access", "open", "aliasKey", ALIAS_KEY, "accessFolder", ACCESS)),
           "an open relay has no access store",
           "open, with an access folder");
-      throwsWith(() -> parse(with(two, "accessFolder", ACCESS, "banList", BANS)), "banList is for",
+      throwsWith(() -> parse(with(two, "access", "approved", "accessFolder", ACCESS, "banList", BANS)), "banList is for",
           "a ban list on a relay that approves players");
       throwsWith(() -> parse(with(relayOnly(), "access", "open")), "protocol 2 only", "open on protocol 1");
       throwsWith(() -> parse(with(two, "access", "anyone")), "access must be", "a word it doesn't know");

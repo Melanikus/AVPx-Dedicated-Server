@@ -172,7 +172,9 @@ To play the game against this machine from your own PC (PO gives the game's side
 
 Nothing is open to anyone else. **To be done with it:** destroy the droplet in DigitalOcean; its pass key and certificate go with it.
 
-### 5. The access folder (version 2)
+### 5. The access folder (version 2, legacy: `"access": "approved"` only)
+
+A relay is open by default (section 6). This folder is only for one whose settings say `"access": "approved"`, which takes only the players its owner approves by the access code their game shows; games since 2026-12-02 show none, so such a relay takes no new player. It stays for relays set up that way before.
 
 `/var/lib/avpx` holds who asked to play and what the owner decided (`java/src/avpx/access/AccessStore.java`). systemd makes it, the `avpx` user's, `0700` (the service's `StateDirectory`).
 - **The server checks it at start and again about once a second:** it must still be `avpx`'s, with rights for nobody else. If it isn't, the server says why in its log (`journalctl -u avpx-java`) and stops. systemd starts it again every 5 s, and it refuses to start until the folder is put right, as root: `chown avpx:avpx /var/lib/avpx && chmod 0700 /var/lib/avpx`. Don't count on systemd to put it right by itself at the restart: it may give the folder back to `avpx`, but it may leave a changed mode as it is (that depends on its version, and only warns in its own log), so the `chmod` is what does it.
@@ -182,7 +184,7 @@ Nothing is open to anyone else. **To be done with it:** destroy the droplet in D
 
 ### 6. An open relay's ban list (version 2, `"access": "open"`)
 
-An open relay (added 2026-12-02) takes any player's key with no request and no approval, so it has no access store: leave `accessFolder` out, and put `"access": "open"`, `"banList": "/var/lib/avpx/banned.txt"` and `"aliasKey"` in `/etc/avpx/settings.json`.
+A version 2 relay is open by default (since 2026-12-02): it takes any player's key with no request and no approval, so it has no access store. Leave `accessFolder` out, and put `"banList": "/var/lib/avpx/banned.txt"` and `"aliasKey"` in `/etc/avpx/settings.json` (`"access": "open"` may be written too; it's the default). Settings written for approval before then, with an `accessFolder` and no `"access"`, are refused, and the log says why: write `"access": "approved"` to keep them as they were, or take the folder out to open. A server only for friends is open, with a password.
 - **`aliasKey` is made on the machine,** like the pass key: `openssl rand -hex 32`, put straight into the settings file, never copied anywhere else and never logged. When a key trips a cap a fair player doesn't (too many sessions of one key), the log names it only by its alias on this server, `alias-` and 32 hex digits; the ban list takes that alias as it is. Another server's alias for the same key is unrelated, so nobody can follow a player from one server's log to another's. A new `aliasKey` makes every alias new, and bans written as aliases stop matching: keep it.
 - **Start the file from `deploy/banned.txt`** (in a copy of this repository), as the `avpx` user, so it's `avpx`'s with rights for nobody else: `sudo -u avpx install -m 0600 deploy/banned.txt /var/lib/avpx/banned.txt`. Edit it the same way: `sudo -u avpx nano /var/lib/avpx/banned.txt`. Its top says what a line is.
 - **The server reads it at start** (it must be there and good, or the server doesn't start, and says why), **then about once a second, only when it has changed.** A new ban ends that player's games within a second or two. A bad line is skipped and named in the log by its number; a file over 1 MB or 10,000 keys, gone or unreadable keeps the last good list. To take every ban away, leave it with no keys.

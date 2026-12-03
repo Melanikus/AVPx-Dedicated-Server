@@ -81,6 +81,9 @@ public final class Protocol {
     public static final int ECHO = 14;          // anyone asks for an answer at once, to time the round trip: 16 bytes, and a count
     public static final int ECHO_BACK = 15;     // the same 16 bytes and count back. A different type, so two relays can't be set
                                                 // answering each other for ever
+    public static final int PASSWORD = 16;      // version 2 only, sealed: a player's guess at a relay's password, in bytes 8 to 59
+                                                // (avpx.v2.RelayPassword reads it; SealedRelay takes it before the core). It has no
+                                                // entry in USES below, so decode here, version 1's, refuses it, as it must
   }
 
   // Why the relay refused, in a REFUSED's number

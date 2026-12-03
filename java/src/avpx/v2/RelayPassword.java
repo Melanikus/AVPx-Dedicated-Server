@@ -46,6 +46,12 @@ public final class RelayPassword {
     return null;
   }
 
+  // A PASSWORD message's guess (PROTOCOL.md section 2, type 16, sealed only), as characters; null when the message isn't one.
+  // RED: a stand-in that reads none.
+  public static char[] guessOf(byte[] message) {
+    return null;
+  }
+
   // What the tool prints for settings.json: the field Settings.java reads, the hex in small letters
   public static String settingsObject(byte[] salt, int iterations, byte[] hash) {
     HexFormat hex = HexFormat.of();

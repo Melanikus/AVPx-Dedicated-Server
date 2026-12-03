@@ -22,6 +22,29 @@ public final class RelayPasswordTest {
     return p;
   }
 
+  // A PASSWORD message as PROTOCOL.md section 2 lays it out: AVPR, version 1, type 16, 0, 0, the guess from byte 8, zeros to 63
+  private static byte[] passwordMessage(String guess) {
+    byte[] m = new byte[avpx.relay.Protocol.MESSAGE_BYTES];
+    m[0] = 'A';
+    m[1] = 'V';
+    m[2] = 'P';
+    m[3] = 'R';
+    m[4] = 1;
+    m[5] = 16;
+
+    for (int i = 0; i < guess.length(); i++) {
+      m[8 + i] = (byte) guess.charAt(i);
+    }
+
+    return m;
+  }
+
+  private static byte[] changed(byte[] m, int at, int value) {
+    byte[] c = m.clone();
+    c[at] = (byte) value;
+    return c;
+  }
+
   public static void register() {
     test("a password is 12 to 52 printable ASCII characters: 11 is refused as too short (it's a friends-only server's only wall)", () -> {
       String why = RelayPassword.whyRefused(of(11, 'a'));
@@ -49,6 +72,36 @@ public final class RelayPasswordTest {
       ok(RelayPassword.whyRefused(accent) != null, "an e with an accent (0xe9): one character, but not one byte the game and tool agree on");
       ok(RelayPassword.whyRefused(new char[0]) != null, "none at all");
     });
+
+    test("a PASSWORD message (type 16) gives its guess: AVPR, version 1, bytes 8 on the characters, then zeros to 59; 52 fills them", () -> {
+      char[] got = RelayPassword.guessOf(passwordMessage("twelve chars plus"));
+
+      same(got == null ? null : new String(got), "twelve chars plus", "the guess, as typed");
+
+      char[] full = RelayPassword.guessOf(passwordMessage(new String(of(52, 'q'))));
+
+      same(full == null ? -1 : full.length, 52, "52 characters, bytes 8 to 59");
+      same(avpx.relay.Protocol.decode(passwordMessage("twelve chars plus")), null, "version 1's decode refuses type 16: only sealed");
+    });
+
+    test("anything else isn't a PASSWORD message, and gives no guess: the wrong size, magic, version, type, a byte that must be 0, a hole",
+        () -> {
+          byte[] good = passwordMessage("twelve chars plus");
+
+          // the control: the message these are all made from gives a guess, so a refusal below is the change's, not a reader that reads none
+          ok(RelayPassword.guessOf(good) != null, "the message itself gives a guess");
+          same(RelayPassword.guessOf(java.util.Arrays.copyOf(good, 63)), null, "63 bytes");
+          same(RelayPassword.guessOf(java.util.Arrays.copyOf(good, 65)), null, "65 bytes");
+          same(RelayPassword.guessOf(changed(good, 0, 'B')), null, "another magic");
+          same(RelayPassword.guessOf(changed(good, 4, 2)), null, "version 2 in the inner message");
+          same(RelayPassword.guessOf(changed(good, 5, 15)), null, "another type (ECHO_BACK)");
+          same(RelayPassword.guessOf(changed(good, 6, 1)), null, "a reserved byte not 0");
+          same(RelayPassword.guessOf(changed(good, 62, 1)), null, "a padding byte not 0");
+          same(RelayPassword.guessOf(passwordMessage("")), null, "no characters at all");
+          same(RelayPassword.guessOf(changed(good, 10, 9)), null, "a tab among them");
+          same(RelayPassword.guessOf(changed(good, 9, 0x80)), null, "a byte past 126");
+          same(RelayPassword.guessOf(changed(good, 40, 'x')), null, "a character after the zeros begin (a hole in the guess)");
+        });
 
     test("the settings object the tool prints is Settings' field, exactly: salt (32 hex), iterations, hash (64 hex), small letters", () -> {
       HexFormat hex = HexFormat.of();

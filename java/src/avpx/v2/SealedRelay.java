@@ -356,7 +356,7 @@ public final class SealedRelay implements Relay {
 
   // Whether this relay asks every session for its password (usePassword) before it may host or join
   public boolean asksForPassword() {
-    return false;
+    return checks != null;
   }
 
   // Where a session's password stands (Session.password)

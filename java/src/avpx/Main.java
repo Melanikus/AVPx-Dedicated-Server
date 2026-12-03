@@ -12,6 +12,7 @@ import avpx.relay.RelaySockets;
 import avpx.v2.Alias;
 import avpx.v2.Approvals;
 import avpx.v2.OpenApprovals;
+import avpx.v2.PasswordChecks;
 import avpx.v2.SealedRelay;
 import java.io.IOException;
 import java.nio.file.Path;
@@ -144,9 +145,11 @@ public final class Main {
     Settings.ListSettings listSettings = settings.list();
     String who = settings.protocol() != 2 ? "" : settings.open() ? ", open to any player's key the ban list doesn't name"
         : ", approved players only";
+    String password = settings.password() != null ? ", asking every player for the relay's password" : "";
     log.line("server: starting the " + settings.region() + " relay, version " + settings.protocol() + " of the relay's messages, "
         + settings.relayPorts().length + " relay ports"
         + who
+        + password
         + (listSettings != null ? ", and the list for " + listSettings.relays().size() + " relays" : ", and no list"));
 
     ListServer list = null;
@@ -250,9 +253,22 @@ public final class Main {
   // The access store's turns and the ban list's looks end, where there's one
   // A version 2 relay (CRYPTO.md), as the server runs it from its settings. approvals: who may come in at each A1 (the access store, or
   // the open relay's ban list). now: the time, in milliseconds since 1970.
+  //
+  // When the settings hold a password (its salt, rounds and hash: Settings.password; never the password itself), the relay asks every
+  // session for it before that session may host or join. The checks' own thread is started here and handed to the relay
+  // (PasswordChecks, SealedRelay.usePassword). It is a daemon, waiting for guesses, so it ends with the server.
   static SealedRelay sealedRelay(Settings settings, Approvals approvals, long now) {
-    return new SealedRelay(settings.controlPort(), settings.relayPorts(), settings.region(), settings.passKey(), settings.staticKeys(),
-        approvals, RandomBytes.secure(), new SecureRandom(), new RelayCore.Limits(), new SealedRelay.Limits(), now);
+    SealedRelay relay = new SealedRelay(settings.controlPort(), settings.relayPorts(), settings.region(), settings.passKey(),
+        settings.staticKeys(), approvals, RandomBytes.secure(), new SecureRandom(), new RelayCore.Limits(), new SealedRelay.Limits(), now);
+    Settings.Password password = settings.password();
+
+    if (password != null) {
+      PasswordChecks checks = new PasswordChecks(password.salt(), password.iterations(), password.hash());
+      checks.start();
+      relay.usePassword(checks);
+    }
+
+    return relay;
   }
 
   private static void stopTurns(AccessStore store, BanList banned) {

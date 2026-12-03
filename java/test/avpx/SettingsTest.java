@@ -15,6 +15,8 @@ import avpx.testing.ScriptedRandom;
 import avpx.testing.Stringify;
 import avpx.v2.HandshakeA;
 import avpx.v2.Identity;
+import avpx.v2.OpenApprovals;
+import avpx.v2.SealedRelay;
 import java.io.OutputStream;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
@@ -328,6 +330,15 @@ public final class SettingsTest {
       same(parse(with(two, "password", with(pw, "iterations", 10000000))).password().iterations(), 10000000, "10,000,000 the most");
       refused(with(two, "password", with(pw, "iterations", 10000001)), "one round more");
       refused(with(two, "password", with(pw, "iterations", "600000")), "rounds written as text");
+    });
+
+    // The checks' thread a password relay starts is a daemon, waiting for guesses: it ends with the tests, as with the server
+    test("a version 2 relay the server makes asks for a password exactly when its settings hold one (Main.sealedRelay)", () -> {
+      Map<String, Object> two = with(relayOnly(), "protocol", 2, "staticKeys", v2Keys(), "access", "open", "aliasKey", ALIAS_KEY);
+      Map<String, Object> pw = object("salt", "a1".repeat(16), "iterations", 100000, "hash", "b2".repeat(32));
+      ok(!Main.sealedRelay(parse(two), new OpenApprovals(), 0).asksForPassword(), "no password in its settings: it asks for none");
+      ok(Main.sealedRelay(parse(with(two, "password", pw)), new OpenApprovals(), 0).asksForPassword(),
+          "a password in its settings: it asks every session for it");
     });
 
     test("a version 2 relay's public keys in list.relays: both or neither, each a real key, and the list's own from staticKeys", () -> {

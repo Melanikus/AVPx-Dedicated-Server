@@ -329,8 +329,10 @@ public final class SettingsTest {
       refused(with(two, "password", with(pw, "hash", "00".repeat(32))), "a hash of all 0");
       refused(with(two, "password", with(pw, "iterations", 99999)), "99,999 rounds");
       same(parse(with(two, "password", with(pw, "iterations", 100000))).password().iterations(), 100000, "100,000 is the least");
-      same(parse(with(two, "password", with(pw, "iterations", 10000000))).password().iterations(), 10000000, "10,000,000 the most");
-      refused(with(two, "password", with(pw, "iterations", 10000001)), "one round more");
+      same(parse(with(two, "password", with(pw, "iterations", 600000))).password().iterations(), 600000,
+          "600,000 the most: what the tool makes, and what keeps the checks' queue inside the 15 s a session has to hold a game");
+      throwsWith(() -> parse(with(two, "password", with(pw, "iterations", 600001))), "a friend", "one round more, refused saying why");
+      refused(with(two, "password", with(pw, "iterations", 10000000)), "10,000,000, the old most");
       refused(with(two, "password", with(pw, "iterations", "600000")), "rounds written as text");
     });
 
@@ -423,10 +425,10 @@ public final class SettingsTest {
 
       Map<String, Object> most = object("region", "virginia-longest", "passKey", KEY, "relayAddress", "255.255.255.255", "controlPort",
           65535, "relayPorts", "61000-64999", "logFile", longPath, "protocol", 2, "staticKeys", keys, "access", "open", "banList", longPath,
-          "aliasKey", ALIAS_KEY, "password", object("salt", "a1".repeat(16), "iterations", 10000000, "hash", "b2".repeat(32)), "list",
+          "aliasKey", ALIAS_KEY, "password", object("salt", "a1".repeat(16), "iterations", 600000, "hash", "b2".repeat(32)), "list",
           object("address", "255.255.255.255", "port", 65535, "certFile", longPath, "keyFile", longPath, "relays", relays));
       String compact = Stringify.text(most);
-      same(compact.length(), 55554, "the worst case Settings.java gives, written with no spaces");
+      same(compact.length(), 55552, "the worst case Settings.java gives, written with no spaces");
       doesNotThrow(() -> Settings.parse(compact.getBytes(StandardCharsets.US_ASCII)), "it's read");
 
       // The same with a line end and 8 spaces after every { and every comma: more than a person writing it by hand would put in

@@ -119,6 +119,8 @@ public final class SealedRelay implements Relay {
     public double guessBurst = 3;
     public double keyGuessRate = 3.0 / 60;            // and from one player's key, wherever it is
     public double keyGuessBurst = 3;
+    public double networkGuessRate = 12.0 / 60;       // and from one network (an IPv4 /24, Networks.java): four addresses' worth, so
+    public double networkGuessBurst = 12;             //   one rented block can't spend everyone's below and keep friends out
     public double everyoneGuessRate = 1;              // and from everyone: with PasswordChecks' queue of 8, what caps the checks' CPU
     public double everyoneGuessBurst = 4;
     // An open relay's caps (2026-12-02, THE CAPS AN OPEN RELAY NEEDS, above). A network is an IPv4 address's /24 (Networks.java).
@@ -142,6 +144,7 @@ public final class SealedRelay implements Relay {
     // fair friend (a roommate's typos, a flood of strangers), so they name nobody
     GUESSES_PER_ADDRESS("password guesses from one address", false),
     GUESSES_PER_KEY("wrong password guesses of one key", true),
+    GUESSES_PER_NETWORK("wrong password guesses from one network", false),
     GUESSES_FROM_EVERYONE("password guesses from everyone, or with the checks' queue full", false),
     NO_GAME("sessions that held no game in time", false);
 

@@ -244,6 +244,25 @@ all_cases() {
   machine "$C1" "$PIN" one
   if ! FAKE_SMOKE=1 deploy "$s" "$C1" "$(sha_of one)" && grep -q 'systemctl stop avpx-java' "$m/log"; then :; else no 'an unhealthy first release is stopped, not left running'; fi
 
+  # Run as open-relay.sh runs it, under umask 077 (for its own root-only work folder): the release folder is still one the service's user
+  # can enter, and its jars ones it can read. The service runs as avpx with the release as its working folder, so a root-only one stops it
+  # at the start (status 200/CHDIR) and every deploy run that way would roll back
+  machine "$C1" "$PIN" one
+  if (umask 077 && deploy "$s" "$C1" "$(sha_of one)") && [ "$(stat -c %a "$m/root/opt/avpx/releases/$C1")" = 755 ] \
+    && [ "$(stat -c %a "$m/root/opt/avpx/releases/$C1/avpx-server.jar")" = 644 ] \
+    && [ "$(stat -c %a "$m/root/opt/avpx/releases/$C1/avpx-smoke.jar")" = 644 ]; then :
+  else no 'run under umask 077, the release folder is 0755 and its jars 0644: the service user can enter it and read them'; fi
+
+  # A release folder an earlier run left root-only (0700, its jars 0600), holding the very jars: reused, and put right
+  machine "$C1" "$PIN" one
+  mkdir -p "$m/root/opt/avpx/releases/$C1" && printf one > "$m/root/opt/avpx/releases/$C1/avpx-server.jar" \
+    && printf 'smoke one' > "$m/root/opt/avpx/releases/$C1/avpx-smoke.jar" \
+    && chmod 0600 "$m/root/opt/avpx/releases/$C1/avpx-server.jar" "$m/root/opt/avpx/releases/$C1/avpx-smoke.jar" \
+    && chmod 0700 "$m/root/opt/avpx/releases/$C1"
+  if deploy "$s" "$C1" "$(sha_of one)" && [ "$(cur)" = "$m/root/opt/avpx/releases/$C1" ] \
+    && [ "$(stat -c %a "$m/root/opt/avpx/releases/$C1")" = 755 ] && [ "$(stat -c %a "$m/root/opt/avpx/releases/$C1/avpx-server.jar")" = 644 ]; then :
+  else no 'a release folder an earlier run left root-only, with the very jars, is reused and made 0755, its jars 0644'; fi
+
   # A release folder holding other jars
   machine "$C1" "$PIN" one
   mkdir -p "$m/root/opt/avpx/releases/$C1" && printf other > "$m/root/opt/avpx/releases/$C1/avpx-server.jar" && printf other > "$m/root/opt/avpx/releases/$C1/avpx-smoke.jar"

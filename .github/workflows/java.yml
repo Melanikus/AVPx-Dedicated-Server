@@ -292,6 +292,10 @@ jobs:
             grep -q "\"fp\":\"$fp\",[^}]*\"state\":\"approved\"" "$access/requests.json" || { echo "the decisions file was refused, not taken"; exit 1; }
           done
           cat line.out line.err
+          # Smoke's note on where it reaches the relay is for a person, on the error stream: the output is only the lines a stranger adds to
+          # servers.cfg, where any other line would be refused (added 2026-12-03)
+          grep -q '^the relay at ' line.err || { echo "Smoke's note on where it reaches the relay isn't on the error stream"; exit 1; }
+          if grep -q '^the relay at ' line.out; then echo "Smoke's note on where it reaches the relay is in the servers line's output"; exit 1; fi
           test "$(wc -l < line.out)" -eq 2 || { echo "the servers line run didn't print exactly two lines"; exit 1; }
           sed -n 1p line.out | grep -q '^# CI test server: AVPx Dedicated Server ' || { echo "the servers line has no # line before it"; exit 1; }
           # The owner's short line (2026-11-10): the address, with both ports as this list isn't on 443, the fingerprint, the name

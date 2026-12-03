@@ -1,6 +1,7 @@
 package avpx.access;
 
 import avpx.Fatal;
+import avpx.v2.Alias;
 import avpx.v2.OpenApprovals;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -107,9 +108,10 @@ public final class BanList {
         continue;
       }
 
-      if (!ID.matcher(key).matches()) {
+      if (!ID.matcher(key).matches() && !Alias.isAlias(key)) {
         if (++bad <= MOST_LINES_NAMED) {
-          skipped.add("line " + number + " skipped: not a key of 96 hex digits in small letters, then an optional # comment");
+          skipped.add("line " + number + " skipped: not a key of 96 hex digits in small letters, nor an alias from the log, then an "
+              + "optional # comment");
         }
 
         continue;

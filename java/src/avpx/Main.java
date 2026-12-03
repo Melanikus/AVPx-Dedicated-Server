@@ -9,6 +9,7 @@ import avpx.relay.RandomBytes;
 import avpx.relay.Relay;
 import avpx.relay.RelayCore;
 import avpx.relay.RelaySockets;
+import avpx.v2.Alias;
 import avpx.v2.Approvals;
 import avpx.v2.OpenApprovals;
 import avpx.v2.SealedRelay;
@@ -78,7 +79,7 @@ public final class Main {
     // or a ban list that can't be read, or holds anything this server wouldn't take, stops the server here, with the reason: the relay
     // never starts on a set of players nobody can vouch for.
     AccessStore access = null;
-    OpenApprovals open = settings.open() ? new OpenApprovals() : null;
+    OpenApprovals open = settings.open() ? new OpenApprovals(new Alias(settings.aliasKey())) : null;
     BanList bans = null;
 
     if (!settings.accessFolder().isEmpty() || !settings.banList().isEmpty()) {

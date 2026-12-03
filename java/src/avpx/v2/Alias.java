@@ -1,6 +1,9 @@
 package avpx.v2;
 
+import avpx.crypto.Hkdf;
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
+import java.util.HexFormat;
 import java.util.regex.Pattern;
 
 // A PLAYER'S ALIAS ON ONE SERVER: what the log may say about a key that tripped a cap, and what the ban list may name instead of the key.
@@ -34,7 +37,8 @@ public final class Alias {
 
   // The alias of a player's whole id (96 hex digits, Identity.idHex) on this server
   public String of(String id) {
-    return PREFIX + "0".repeat(2 * ALIAS_BYTES);
+    byte[] mac = Hkdf.hmac(secret, LABEL, id.getBytes(StandardCharsets.US_ASCII));
+    return PREFIX + HexFormat.of().formatHex(Arrays.copyOf(mac, ALIAS_BYTES));
   }
 
   // Whether text is written as an alias is: "alias-" and 32 hex digits in small letters

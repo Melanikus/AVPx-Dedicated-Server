@@ -325,10 +325,23 @@ public final class SealedRelay implements Relay {
   private void tripped(Cap cap, String player) {
     counts.tripped[cap.ordinal()]++;
 
-    if (player != null && cap.namesWho && named.size() > MOST_NAMED_A_MINUTE) {
-      notNamed++;
-      namedLines.clear();
+    if (!cap.namesWho || player == null) {
+      return;
     }
+
+    String alias = approvals.aliasOf(player);
+
+    if (alias == null || named.contains(cap.name() + " " + alias)) {
+      return;
+    }
+
+    if (named.size() >= MOST_NAMED_A_MINUTE) {
+      notNamed++;
+      return;
+    }
+
+    named.add(cap.name() + " " + alias);
+    namedLines.add("version 2: the cap on " + cap.words + " held for " + alias + " (an alias on this server only: the ban list takes it)");
   }
 
   // One fewer of something counted by key: the count goes down, and a count of 0 is taken out
@@ -704,7 +717,7 @@ public final class SealedRelay implements Relay {
 
   // Whether who (an id, or an alias) names this player's id. An alias is made again for each id it's held against, only when who is one.
   private boolean isWho(String who, String player) {
-    return who.equals(player);
+    return who.equals(player) || (Alias.isAlias(who) && who.equals(approvals.aliasOf(player)));
   }
 
   // ----- Sealed messages

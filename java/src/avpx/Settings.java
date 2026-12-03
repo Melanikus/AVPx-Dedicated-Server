@@ -89,7 +89,7 @@ import java.util.regex.Pattern;
 // The file holds pass keys, so it's readable only by root and the server's own user (deploy/README.md).
 public final class Settings {
   private static final Set<String> NAMES = Set.of("region", "passKey", "relayAddress", "controlPort", "relayPorts", "logFile", "protocol",
-      "staticKeys", "access", "accessFolder", "banList", "password", "list");
+      "staticKeys", "access", "accessFolder", "banList", "aliasKey", "password", "list");
   private static final Set<String> STATIC_KEY_NAMES = Set.of("p384Private", "p384Public", "mlkemSeed");
   private static final Set<String> PASSWORD_NAMES = Set.of("salt", "iterations", "hash");
   private static final Pattern HEX = Pattern.compile("[0-9a-f]*");
@@ -579,6 +579,10 @@ public final class Settings {
 
     // An open relay names a key that trips a cap by its alias, made with this secret (R-SRV-14): with none, it couldn't say who to ban
     byte[] aliasKey = given.containsKey("aliasKey") ? passKey(given.get("aliasKey"), "aliasKey") : null;
+
+    if (open && aliasKey == null) {
+      throw new Refused("aliasKey is needed with \"access\": \"open\": 32 random bytes made on the machine (openssl rand -hex 32)");
+    }
 
     if (!open && aliasKey != null) {
       throw new Refused("aliasKey is for \"access\": \"open\" only");

@@ -59,7 +59,8 @@ public final class OpenApprovals implements Approvals {
 
   @Override
   public boolean approved(String id) {
-    return !banned.contains(id);
+    Set<String> now = banned;
+    return !now.contains(id) && (alias == null || !now.contains(alias.of(id)));
   }
 
   @Override

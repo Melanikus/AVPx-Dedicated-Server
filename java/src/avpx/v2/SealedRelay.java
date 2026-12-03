@@ -114,7 +114,8 @@ public final class SealedRelay implements Relay {
     public int mostSessions = 10000;                  // sessions, and handshakes waiting for A3, in all
     public int mostSessionsPerAddress = 64;           // behind a carrier's NAT many homes share one address (5.1, point 12)
     public int mostSenders = 10000;                   // address-and-ports the limits on handshakes started remember
-    public double guessRate = 3.0 / 60;               // password guesses from one address: 3 a minute (a relay that asks for one)
+    public double guessRate = 3.0 / 60;               // WRONG password guesses from one address: 3 a minute (a right one is given
+                                                      //   back, so friends behind one router all come in)
     public double guessBurst = 3;
     public double keyGuessRate = 3.0 / 60;            // and from one player's key, wherever it is
     public double keyGuessBurst = 3;
@@ -210,6 +211,7 @@ public final class SealedRelay implements Relay {
     int port;
     long heardAt;
     int password = PASSWORD_NOT_GIVEN;           // where its password stands, on a relay that asks for one (below)
+    String guessedFrom;                           // the address its guess was counted against, to give back if it was right
     boolean heldAGame;                            // whether a game or a joiner's port has held it yet (tick)
 
     Session(Channel channel, String key, String player, String address, int port, long now) {
@@ -339,7 +341,9 @@ public final class SealedRelay implements Relay {
   // - a session's PASSWORD message (type 16) is the relay's own, never the core's: one guess a session, handed to the checks' thread
   //   (PasswordChecks), after three limits: from one address, from one player's key, and from everyone (Limits; past one, refusal 26 and
   //   the session ends, so it can't go on guessing; a new one costs a whole handshake A);
-  // - its verdict is taken at a turn (tick): right, and the session may host and join; wrong, and the session ends (refusal 24);
+  // - its verdict is taken at a turn (tick): right, and the session may host and join; wrong, and the session ends (refusal 24). A right
+  //   one gives its guess back to its address's limit and its key's: those are for guessing, so only wrong guesses
+  //   spend them, and friends behind one router all come in. Everyone's limit and the queue keep it: they cap the checks' work;
   // - until then, its HOST_OPEN and JOIN are dropped (refusal 25), and the game's own retries carry them once the check is done;
   // - nothing of this is ever answered, as no refusal is: a wrong password looks like any other refusal, and every guess costs the same work.
   // The limits are made here, not when the relay is: each draws its own hashing key from bytes, and a relay without a password draws none,
@@ -388,6 +392,7 @@ public final class SealedRelay implements Relay {
     }
 
     s.password = PASSWORD_BEING_CHECKED;
+    s.guessedFrom = s.address;
     return List.of();
   }
 
@@ -971,6 +976,8 @@ public final class SealedRelay implements Relay {
         if (verdict.right()) {
           s.password = PASSWORD_RIGHT;
           counts.passwordsRight++;
+          guessesFromAnAddress.giveBack(s.guessedFrom, now);
+          guessesFromAKey.giveBack(s.player, now);
         } else {
           end(s);
           counts.refused[24]++;

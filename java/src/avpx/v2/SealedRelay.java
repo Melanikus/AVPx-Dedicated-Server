@@ -685,15 +685,15 @@ public final class SealedRelay implements Relay {
 
   // ----- A revoke (CRYPTO.md section 6, "A revoked player")
 
-  // The player with this id, or this alias (Alias.java: an open relay's ban list may name one), is no longer approved: every session of
-  // theirs ends now, with every game they host and every joiner's port they're an end of (RelayCore.endSession), and every handshake of
-  // theirs still waiting for A3 is given up. A new handshake of theirs is refused at A1 already, since the approvals no longer say yes.
-  // Gives back how many sessions and handshakes ended. tick calls it for each the approvals give back; a test may call it itself.
+  // The player with this id is no longer approved: every session of theirs ends now, with every game they host and every joiner's port
+  // they're an end of (RelayCore.endSession), and every handshake of theirs still waiting for A3 is given up. A new handshake of theirs
+  // is refused at A1 already, since the approvals no longer say yes. Gives back how many sessions and handshakes ended. takeRevokes
+  // calls it for each id the approvals give back, and for the player each alias names; a test may call it itself.
   public int revoke(String player) {
     int ended = 0;
 
     for (Session s : new ArrayList<>(sessions.values())) {
-      if (isWho(player, s.player)) {
+      if (s.player.equals(player)) {
         core.endSession(s);
         end(s);
         ended++;
@@ -701,7 +701,7 @@ public final class SealedRelay implements Relay {
     }
 
     for (Answered answer : new ArrayList<>(waiting.values())) {
-      if (isWho(player, answer.player)) {
+      if (answer.player.equals(player)) {
         giveUp(answer);
         ended++;
       }
@@ -709,15 +709,61 @@ public final class SealedRelay implements Relay {
 
     // And the A2s kept for their A1s, so the same A1 sent again gets nothing either, rather than its A2 for the rest of its 10 s
     // (Secondary's review of the access store, 4.1). Nothing could have come of that A2, but a revoked player is answered by nothing.
-    answered.values().removeIf(answer -> isWho(player, answer.player));
+    answered.values().removeIf(answer -> answer.player.equals(player));
 
     counts.revoked += ended;
     return ended;
   }
 
-  // Whether who (an id, or an alias) names this player's id. An alias is made again for each id it's held against, only when who is one.
-  private boolean isWho(String who, String player) {
-    return who.equals(player) || (Alias.isAlias(who) && who.equals(approvals.aliasOf(player)));
+  // The approvals' revokes and bans since the last turn, each taken (revoke). An entry may be an alias (Alias.java: an open relay's ban
+  // list may name one): each is looked up in one map of the aliases of every player the relay holds now, made once for the turn, so a
+  // turn costs one HMAC a player held, however many aliases came. (Made again for each alias, against each session, a ban list at its
+  // bound would have held the relay's one thread for minutes: 10,000 aliases times 10,000 sessions. A review's finding, 2026-12-03.)
+  void takeRevokes() {
+    for (String who : approvals.takeRevoked()) {
+      if (!Alias.isAlias(who)) {
+        revoke(who);
+        continue;
+      }
+
+      for (Session s : new ArrayList<>(sessions.values())) {
+        if (who.equals(approvals.aliasOf(s.player))) {
+          revoke(s.player);
+        }
+      }
+    }
+
+    if (sessions.isEmpty() && aliasesHeld().isEmpty()) {
+      return;
+    }
+  }
+
+  // The alias of every player the relay holds now (a session, a handshake waiting for A3, an A2 kept), each made once
+  private Map<String, String> aliasesHeld() {
+    Map<String, String> out = new HashMap<>();
+    Set<String> players = new HashSet<>();
+
+    for (Session s : sessions.values()) {
+      players.add(s.player);
+    }
+
+    for (Answered answer : answered.values()) {
+      players.add(answer.player);
+    }
+
+    for (Answered answer : waiting.values()) {
+      players.add(answer.player);
+    }
+
+    for (String player : players) {
+      String alias = approvals.aliasOf(player);
+
+      if (alias != null) {
+        out.put(alias, player);
+      }
+    }
+
+    return out;
   }
 
   // ----- Sealed messages
@@ -865,10 +911,8 @@ public final class SealedRelay implements Relay {
 
   @Override
   public List<String> tick(long now) {
-    // The owner's revokes first, so a revoked player's sessions end within a turn of the decision (CRYPTO.md section 6)
-    for (String player : approvals.takeRevoked()) {
-      revoke(player);
-    }
+    // The revokes and bans first, so a revoked or banned player's sessions end within a turn of it (CRYPTO.md section 6)
+    takeRevokes();
 
     // The games next: one that has just ended no longer holds its host's session below
     List<String> lines = core.tick(now);

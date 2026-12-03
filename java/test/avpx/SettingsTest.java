@@ -296,6 +296,8 @@ public final class SettingsTest {
       same(parse(with(relayOnly(), "protocol", 2, "staticKeys", v2Keys(), "access", "approved", "accessFolder", ACCESS)).aliasKey(), null,
           "none on a relay that approves players");
       refused(with(open, "aliasKey", "00".repeat(32)), "all 0, as one left unset would be");
+      throwsWith(() -> parse(with(open, "aliasKey", KEY)), "aliasKey must be a secret of its own",
+          "the passKey given again as the aliasKey (the list's machine knows every relay's passKey)");
       refused(with(open, "aliasKey", "6c".repeat(31)), "31 bytes");
       refused(with(open, "aliasKey", "6C".repeat(32)), "capitals");
       refused(with(open, "aliasKey", 7), "a number");

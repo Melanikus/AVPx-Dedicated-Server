@@ -18,6 +18,10 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Stream;
 
 // The tests of BanList.java: an open relay's ban list, read as hostile input, bounded, and never let go of all at once by a mistake.
@@ -198,6 +202,89 @@ public final class BanListTest {
         write(file, "# nobody is banned now\n");
         same(bans.turn().lines(), List.of("read, 0 keys banned"), "a file with no keys takes every ban away");
         ok(approvals.approved(id(1)) && approvals.approved(id(2)), "so both keys are taken again");
+      } finally {
+        remove(folder);
+      }
+    });
+
+    test("the ban list's folder must be the server's own with rights for nobody else (0700): one others may read is refused at the "
+        + "start, where the file system has owners (the Linux the checks run on)", () -> {
+      if (!POSIX) {
+        ok(true, "(this file system has no owners or modes: the row runs where it has)");
+        return;
+      }
+
+      Path folder = folder();
+
+      try {
+        Path file = folder.resolve(FILE);
+        write(file, id(1) + "\n");
+        Files.setPosixFilePermissions(folder, PosixFilePermissions.fromString("rwxr-xr-x"));
+        throwsWith(() -> BanList.open(file, new OpenApprovals(), line -> { }), "with rights for nobody else (0700)",
+            "a folder anyone may read and list (0755)");
+        Files.setPosixFilePermissions(folder, PosixFilePermissions.fromString("rwx------"));
+        ok(BanList.open(file, new OpenApprovals(), line -> { }) != null, "and the same folder at 0700 is taken");
+      } finally {
+        remove(folder);
+      }
+    });
+
+    test("the looks' own thread: a look that throws, or one that hangs past its time, stops the looks, says why, and tells the server "
+        + "once", () -> {
+      Path folder = folder();
+
+      try {
+        Path file = folder.resolve(FILE);
+        write(file, "# nobody\n");
+        BanList throwing = BanList.open(file, new OpenApprovals(), line -> { });
+        List<String> lines = new CopyOnWriteArrayList<>();
+        AtomicInteger told = new AtomicInteger();
+        AtomicInteger looks = new AtomicInteger();
+        CountDownLatch failed = new CountDownLatch(1);
+        throwing.start(lines::add, () -> {
+          told.incrementAndGet();
+          failed.countDown();
+        }, () -> {
+          looks.incrementAndGet();
+          throw new IllegalStateException("a look that throws");
+        }, 60_000);
+
+        try {
+          ok(failed.await(10, TimeUnit.SECONDS), "a look that throws: the server is told");
+          Thread.sleep(2500);
+          same(told.get(), 1, "once only");
+          same(looks.get(), 1, "and no look runs after it");
+          ok(lines.stream().anyMatch(l -> l.startsWith("ban list: stopped by an error nobody expected")), "the log says why");
+        } finally {
+          throwing.stopTurns();
+        }
+
+        BanList hanging = BanList.open(file, new OpenApprovals(), line -> { });
+        List<String> hungLines = new CopyOnWriteArrayList<>();
+        AtomicInteger hungTold = new AtomicInteger();
+        CountDownLatch hung = new CountDownLatch(1);
+        hanging.start(hungLines::add, () -> {
+          hungTold.incrementAndGet();
+          hung.countDown();
+        }, () -> {
+          try {
+            Thread.sleep(8000);
+          } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+          }
+
+          return new BanList.Turn(true, null, List.of());
+        }, 300);
+
+        try {
+          ok(hung.await(10, TimeUnit.SECONDS), "a look that hangs past its 300 ms: the server is told");
+          Thread.sleep(2500);
+          same(hungTold.get(), 1, "once only");
+          ok(hungLines.stream().anyMatch(l -> l.startsWith("ban list: a read of the file hasn't finished in 300 ms")
+              && l.endsWith("; the server stops, for systemd to start it again")), "the log says why, and what happens next");
+        } finally {
+          hanging.stopTurns();
+        }
       } finally {
         remove(folder);
       }

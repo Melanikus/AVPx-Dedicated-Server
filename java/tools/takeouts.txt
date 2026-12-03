@@ -1918,7 +1918,7 @@ file: java/src/avpx/v2/Fragments.java
 check: tests
 file: java/src/avpx/v2/SealedRelay.java
 <<< from
-      if (isWho(player, s.player)) {
+      if (s.player.equals(player)) {
         core.endSession(s);
         end(s);
         ended++;
@@ -1930,9 +1930,7 @@ file: java/src/avpx/v2/SealedRelay.java
 check: tests
 file: java/src/avpx/v2/SealedRelay.java
 <<< from
-    for (String player : approvals.takeRevoked()) {
-      revoke(player);
-    }
+    takeRevokes();
 <<< to
 >>>
 
@@ -2347,7 +2345,7 @@ file: java/src/avpx/access/AccessStore.java
 check: tests
 file: java/src/avpx/v2/SealedRelay.java
 <<< from
-    answered.values().removeIf(answer -> isWho(player, answer.player));
+    answered.values().removeIf(answer -> answer.player.equals(player));
 <<< to
 >>>
 

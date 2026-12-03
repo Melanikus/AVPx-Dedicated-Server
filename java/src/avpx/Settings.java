@@ -1,6 +1,7 @@
 package avpx;
 
 import avpx.crypto.MlKem;
+import avpx.crypto.Pbkdf2;
 import avpx.crypto.P384;
 import avpx.list.Json;
 import avpx.list.Listings;
@@ -69,7 +70,7 @@ import java.util.regex.Pattern;
 //   mlkemSeed      its ML-KEM-1024 key's seed, FIPS 203's d then z   128 hex digits: the key pair is made from it each start
 //
 // The password (optional, added 2026-12-02: a server only for those who know it): never the password itself, only its
-// PBKDF2-HMAC-SHA256 hash (Java SE's own), which java/tools/MakePassword.java makes from the password the operator types:
+// PBKDF2-HMAC-SHA256 hash (Java SE's own), which java/tools/MakeRelayPassword.java makes from the password the operator types:
 //   salt           16 random bytes, new for each password            32 hex digits, small letters, not all 0
 //   iterations     how many rounds PBKDF2 runs                       100,000 to 10,000,000
 //   hash           PBKDF2's 32 bytes for the password and salt       64 hex digits, small letters, not all 0
@@ -113,7 +114,8 @@ public final class Settings {
   private static final int MOST_SETTINGS_BYTES = 64 * 1024;
   private static final int MOST_NAME_SHOWN = 40;
   public static final int PASSWORD_SALT_BYTES = 16;
-  public static final int PASSWORD_HASH_BYTES = 32;
+  // PBKDF2-HMAC-SHA-256's one block, as Pbkdf2.java makes it: written once, there (CODING-STANDARD rule 9)
+  public static final int PASSWORD_HASH_BYTES = Pbkdf2.HASH_BYTES;
   public static final int LEAST_PASSWORD_ITERATIONS = 100_000;
   public static final int MOST_PASSWORD_ITERATIONS = 10_000_000;
 
@@ -344,7 +346,7 @@ public final class Settings {
   // Bytes from exactly 2 hex digits (small letters) for each, never all 0
   private static byte[] passwordBytes(Object value, String name, int bytes) throws Refused {
     if (!(value instanceof String text) || text.length() != 2 * bytes || !HEX.matcher(text).matches() || ALL_ZERO.matcher(text).matches()) {
-      throw new Refused(name + " must be " + (2 * bytes) + " hex digits, small letters, and not all 0 (java/tools/MakePassword.java "
+      throw new Refused(name + " must be " + (2 * bytes) + " hex digits, small letters, and not all 0 (java/tools/MakeRelayPassword.java "
           + "makes it)");
     }
 
@@ -356,7 +358,7 @@ public final class Settings {
     Map<String, Object> given = value instanceof Map ? Json.object(value) : null;
 
     if (given == null) {
-      throw new Refused("password must be an object: java/tools/MakePassword.java makes it");
+      throw new Refused("password must be an object: java/tools/MakeRelayPassword.java makes it");
     }
 
     onlyKnown(given, PASSWORD_NAMES, " in password");

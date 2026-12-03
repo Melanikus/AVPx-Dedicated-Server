@@ -18,8 +18,9 @@ public final class RelayPassword {
 
   public static final int LEAST_CHARACTERS = 12;
   public static final int MOST_CHARACTERS = 52;
-  // The salt: 16 random bytes, new for each password, so the same password on two relays hashes to two different things
-  public static final int SALT_BYTES = 16;
+  // The salt: 16 random bytes, new for each password, so the same password on two relays hashes to two different things (written once, in
+  // Settings.java, which checks it: CODING-STANDARD rule 9)
+  public static final int SALT_BYTES = avpx.Settings.PASSWORD_SALT_BYTES;
   // The tool's rounds: about half a second of one core on a relay's machine. Settings.java takes 100,000 to 10,000,000
   public static final int ITERATIONS = 600_000;
 

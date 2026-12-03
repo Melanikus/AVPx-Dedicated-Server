@@ -110,13 +110,39 @@ public final class RelayPassword {
   // The PASSWORD message (PROTOCOL.md section 2, type 16) a game sends, sealed, to give this password: AVPR, version 1, type 16, 0, 0,
   // the password from byte 8, zeros to the end. The password must be 1 to 52 printable ASCII characters, what guessOf reads.
   public static byte[] message(char[] password) {
-    return new byte[avpx.relay.Protocol.MESSAGE_BYTES];
+    if (password.length == 0 || password.length > MOST_CHARACTERS) {
+      throw new IllegalArgumentException("RelayPassword.message: 1 to " + MOST_CHARACTERS + " characters");
+    }
+
+    byte[] m = new byte[avpx.relay.Protocol.MESSAGE_BYTES];
+    System.arraycopy(MAGIC, 0, m, 0, MAGIC.length);
+    m[4] = avpx.relay.Protocol.VERSION;
+    m[5] = (byte) avpx.relay.Protocol.Type.PASSWORD;
+
+    for (int i = 0; i < password.length; i++) {
+      char c = password[i];
+
+      if (c < FIRST_PRINTABLE || c > LAST_PRINTABLE) {
+        Arrays.fill(m, (byte) 0);
+        throw new IllegalArgumentException("RelayPassword.message: printable ASCII only");
+      }
+
+      m[GUESS_AT + i] = (byte) c;
+    }
+
+    return m;
   }
 
   // Whether typed is the password whose salt, rounds and hash a relay's settings hold (Settings.password): worked out as the relay works
   // a guess out (Pbkdf2), and compared in the same time whatever they hold. What PBKDF2 gave is wiped; typed is the caller's to wipe.
   public static boolean isRight(char[] typed, byte[] salt, int iterations, byte[] hash) {
-    return false;
+    byte[] made = avpx.crypto.Pbkdf2.derive(typed, salt, iterations);
+
+    try {
+      return MessageDigest.isEqual(made, hash);
+    } finally {
+      Arrays.fill(made, (byte) 0);
+    }
   }
 
   // Whether two typings of a password are the same (the tool asks twice): compared in the same time whatever they hold (CODING-STANDARD

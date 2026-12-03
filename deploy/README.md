@@ -4,6 +4,8 @@ Written 2026-11-08 by Melanikus; for the Java server only from 2026-11-09. It's 
 
 **Nothing here has been run on a real machine yet.** Every step needs the machine's owner's word, and the owner buys the machine: nobody else ever handles payment details. Where a step is written from what the docs say and hasn't been seen to work, it says so.
 
+**A server is set up when it's needed, and taken down after.** Each one is a new machine, set up from the steps here and in TAKING-OVER.md section 3; when it's no longer needed, the machine is destroyed, with no snapshot or image kept. Nothing on it is needed again: the build comes from this repository by its commit, and its keys are made on the machine and go with it. So each new machine has new keys, and a new servers.cfg line to give players (TAKING-OVER.md, section 3, step 5). A destroyed machine's address goes back to its provider, who may give it to anyone: a game that still carries the old line keeps reaching that address. The pinned key keeps the address's next holder from passing as the server, but they see the address of every player whose game reaches it.
+
 ## What's in this folder
 
 | File | What it is |

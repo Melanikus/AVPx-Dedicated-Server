@@ -4,7 +4,7 @@ Written 2026-11-09 by Melanikus, at the owner's word: "20 years from now, we won
 
 **Who this is for:** you, years from now, with this repository and none of our accounts, keys or tokens. Nobody can give you permission, and you don't need it. This page is how you become the one who decides who plays: **the trust root**.
 
-**What "the trust root" means here:** whoever holds a server's keys and approves its players decides who can play on it, and nobody else does. The game trusts a server only through what it carries in its own files: one line in servers.cfg with the server's address and a fingerprint of its two keys, the list's certificate key and the relay's keys (section 3, step 5). None of it depends on us being there. When you make your own keys and your own servers.cfg line, your server is as trusted as ours ever was, by the copies of the game that carry your line.
+**What "the trust root" means here:** whoever holds a server's keys decides who can play on it (anyone, unless its ban list names them or its password keeps them out), and nobody else does. The game trusts a server only through what it carries in its own files: one line in servers.cfg with the server's address and a fingerprint of its two keys, the list's certificate key and the relay's keys (section 3, step 5). None of it depends on us being there. When you make your own keys and your own servers.cfg line, your server is as trusted as ours ever was, by the copies of the game that carry your line.
 
 **Marked [BETA.2]:** parts being built for beta.2 (AvP-docs's BETA2-PLAN.md, "Built to outlive us") that may not be in your copy. If one is missing, the design is still what's written here, and the code to look in is named.
 
@@ -26,7 +26,7 @@ Written 2026-11-09 by Melanikus, at the owner's word: "20 years from now, we won
 
 ## 3. Your own server
 
-**This is also how anyone runs a server for their friends, today as much as in 20 years:** the same steps, the same keys of your own, and your own servers.cfg line to give them. You approve your friends yourself (section 4), and nobody else is asked.
+**This is also how anyone runs a server for their friends, today as much as in 20 years:** the same steps, the same keys of your own, and your own servers.cfg line to give them. To keep it to your friends, give it a password (section 4), and nobody else is asked.
 
 Follow deploy/README.md for the machine: the users (`avpx` runs the server, `avpx-build` builds it, neither can log in), the folders, the firewall, the service. Then make everything that is yours. **Never use a key from this repository, from a backup of ours, or from anyone else: make your own on your own machine.**
 
@@ -38,7 +38,7 @@ Follow deploy/README.md for the machine: the users (`avpx` runs the server, `avp
 2. **The relay's static keys:** `java -cp avpx-smoke.jar avpx.tools.MakeRelayKeys`, on the machine itself, so the secret is never anywhere else.
    - It prints three parts: the SECRET `staticKeys` block, which goes in `/etc/avpx/settings.json` and nowhere else; the PUBLIC keys; and the relay's **ID**, 96 hex digits.
    - The ID is public, and it's what the game checks the relay's keys against.
-3. **The settings:** `/etc/avpx/settings.json`, as `deploy/settings.example.json` shows, with `"protocol": 2`, your `staticKeys`, your region's name, and `"accessFolder": "/var/lib/avpx"`. The pass key is a secret too: `openssl rand -hex 32`, made on the machine.
+3. **The settings:** `/etc/avpx/settings.json`, as `deploy/settings.example.json` shows, with `"protocol": 2`, your `staticKeys`, your region's name, an `"aliasKey"`, and `"banList": "/var/lib/avpx/banned.txt"` (deploy/README.md, section 6, which also says how to start that file). No `"accessFolder"`: a version 2 server is open by default, and settings with an access folder but no `"access"` are refused. The pass key and the alias key are secrets too: each is `openssl rand -hex 32`, made on the machine.
 4. **Check it:** `java -jar avpx-smoke.jar --installed`. It's healthy when no line says FAIL, the last line is `<n> passed, 0 failed`, and its exit code is 0. It prints the relay's ID as the list gives it: that must be step 2's.
 5. **Your servers.cfg line** (the game's issue #175, the owner's rulings of 2026-11-10): the game's whole list of servers is one file, `servers.cfg`, beside its `bin` folder, with one short line a server:
 
@@ -50,7 +50,7 @@ Follow deploy/README.md for the machine: the users (`avpx` runs the server, `avp
 
    `java -jar avpx-smoke.jar --installed --servers-line <a name for it> <its public IPv4 address>` prints your line. It takes the key from the certificate the list serves and the ID from your settings' keys, and it refuses, printing nothing, if they disagree. [BETA.2: the game's side, which reads the line.]
 
-   **How players switch to your server:** there's no server discovery, so you tell them: "open servers.cfg in the game folder with Notepad, replace the line (or add yours under it), save". Then each asks you for access (section 4). A new release of the game replaces servers.cfg when it's unzipped, so anyone who edited it keeps a copy first. **A public server's address may go in a shipped file. A person's home address never does.**
+   **How players switch to your server:** there's no server discovery, so you tell them: "open servers.cfg in the game folder with Notepad, replace the line (or add yours under it), save". Then they can play: an open server takes their game's key with no request (section 4). A new release of the game replaces servers.cfg when it's unzipped, so anyone who edited it keeps a copy first. **A public server's address may go in a shipped file. A person's home address never does.**
 
 **Deploys:** the machine fetches its own (deploy/README.md, "The machine fetches its own deploys"), so no key to it is kept anywhere else. A timer runs `deploy/pull-deploy.sh` every 5 minutes. It takes a deploy only if:
 - GitHub recorded it, from a Deploy run started by hand from `main` that succeeded;
@@ -62,9 +62,15 @@ Then remote-deploy.sh builds it with no rights and no network, takes the jars on
 
 **Before it's open to the world, read SERVER-BLOCKERS.md.** It's the list of what must be done before a server is "in the wild", and `deploy/check-blockers.sh` refuses every deploy while it lists anything. If you take over and the list isn't empty, the items are yours to finish, and the rule stays: an item comes off only when it's done.
 
-## 4. Approving players
+## 4. Who may play
 
-Every player is approved by a person, always (the owner's ruling, 2026-11-09). There's no open mode, and the relay takes approved players only (CRYPTO.md section 6).
+A version 2 server is open by default (since 2026-12-02): each player's game sends its own key by itself, and the relay takes it with no request and no approval (CRYPTO.md section 6). What keeps someone out is the server's own:
+- **its ban list** (deploy/README.md, section 6): a line naming a key, or the alias this server's log gave it, and that player's games end within a second or two;
+- **a password,** for a server only for friends (deploy/README.md, "A relay's password"): the relay asks every player for it before they host or join, and the password itself is stored nowhere.
+
+Nothing is logged about a fair player. A key that trips a limit a fair player doesn't is logged only by its alias on this server, made with the server's own secret, so nobody can follow a player from one server's log to another's.
+
+**Approving players (legacy, `"access": "approved"`):** a relay set up that way before 2026-12-02 takes only the players its owner approved, as below. Games since then show no access code, so such a relay takes no new player.
 
 **How a player asks:** their game makes them an identity, and sends a request to your list (`POST /v1/access-requests`, PROTOCOL.md). The game then shows them an **access code**, 16 letters, the first 80 bits of their fingerprint. They give you that code by a way you know is them. **That code is what proves the request is theirs: approve no other.**
 
@@ -137,7 +143,7 @@ Version 2 is one suite, with nothing to choose and nothing to negotiate (CRYPTO.
 | Ours | Yours |
 |---|---|
 | our servers' keys and certificates | your own, made on your machine (section 3) |
-| our approvals | your store starts empty: every player asks you |
+| our ban lists | your ban list starts empty: anyone may play until you name a key |
 | our GitHub settings, tokens and environments | your own host's, or the rules in section 6 |
 | our names in the docs and the comments | leave them: they say who wrote what, and when |
 

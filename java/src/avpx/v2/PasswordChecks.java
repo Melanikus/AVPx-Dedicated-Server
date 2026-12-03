@@ -31,11 +31,12 @@ public final class PasswordChecks {
   }
 
   // At most this many guesses wait for the thread at once; one more is refused (CRYPTO.md section 17). With the relay's limits on how
-  // often anyone may guess, it also caps how much of a core the checks can take. Modified 2026-12-03: 4, not 8. The rounds (at most
-  // 600,000), this queue and the 15 s a session has to hold a game (SealedRelay.Limits.gameWithinMilliseconds) are tied together: on the
-  // smallest machine measured, the last of a full queue behind a cold check hears its verdict in about 3.6 + 4 x 1.1 = 8 s, where 8
-  // waiting took about 12.4 s, too close to 15. Raise one of the three, and check the others (PasswordChecksTest).
-  public static final int MOST_WAITING = 4;
+  // often anyone may guess, it also caps how much of a core the checks can take. Modified 2026-12-03: 3 (it was 8, then 4). The rounds
+  // (at most 600,000), this queue and the 15 s a session has to hold a game (SealedRelay.Limits.gameWithinMilliseconds) are tied together:
+  // on the smallest machine measured, the first two checks after a start are cold (3.6 and 2.4 s) and the rest about 1.1 s, so right
+  // after a restart the last of a full queue hears its verdict in about 3.6 + 2.4 + 2 x 1.1 = 8.2 s; with 4 waiting it was 9.3 s, over
+  // the 9 s (60% of 15) the test allows. Raise one of the three, and check the others (PasswordChecksTest).
+  public static final int MOST_WAITING = 3;
 
   private record Guess(String session, char[] typed) {
   }

@@ -212,7 +212,7 @@ public final class SettingsTest {
       String point = HexFormat.of().formatHex(P384.encode((ECPublicKey) p384.getPublic()));
       String seed = "3c".repeat(64);
       Map<String, Object> keys = object("p384Private", HexFormat.of().formatHex(number), "p384Public", point, "mlkemSeed", seed);
-      Settings s = parse(with(relayOnly(), "protocol", 2, "staticKeys", keys, "accessFolder", ACCESS));
+      Settings s = parse(with(relayOnly(), "protocol", 2, "staticKeys", keys, "access", "approved", "accessFolder", ACCESS));
       same(s.protocol(), 2, "protocol 2");
       same(HexFormat.of().formatHex(s.staticKeys().p384Public()), point, "its P-384 public key, as written");
       same(s.staticKeys().kemPublic(), MlKem.encode(MlKem.fromSeed(HexFormat.of().parseHex(seed)).getPublic()),
@@ -225,7 +225,7 @@ public final class SettingsTest {
       same(parse(relayOnly()).protocol(), 1, "protocol 1 when none is named");
       same(parse(relayOnly()).staticKeys(), null, "with no static keys");
 
-      Map<String, Object> two = with(relayOnly(), "protocol", 2, "accessFolder", ACCESS);
+      Map<String, Object> two = with(relayOnly(), "protocol", 2, "access", "approved", "accessFolder", ACCESS);
       same(s.accessFolder(), ACCESS, "its access folder, as written");
       same(parse(relayOnly()).accessFolder(), "", "none, on protocol 1, when none is named");
       same(parse(with(relayOnly(), "accessFolder", ACCESS)).accessFolder(), ACCESS, "protocol 1 may have one, for the list's requests");
@@ -253,13 +253,18 @@ public final class SettingsTest {
       refused(with(two, "staticKeys", with(keys, "mlkemSeed", LEAVE_OUT)), "no seed");
     });
 
-    test("access: \"approved\" when none is named, or \"open\"; an open relay has no access store and may have a ban list, "
-        + "and only protocol 2 is ever open", () -> {
+    test("access: \"open\" when none is named, and \"approved\" (legacy) only when named; an open relay has no access store and "
+        + "may have a ban list, and only protocol 2 is ever open", () -> {
       Map<String, Object> two = with(relayOnly(), "protocol", 2, "staticKeys", v2Keys());
-      Settings approved = parse(with(two, "accessFolder", ACCESS));
-      ok(!approved.open(), "approved when none is named");
+      Settings byDefault = parse(with(two, "aliasKey", ALIAS_KEY));
+      ok(byDefault.open(), "a version 2 relay is open when none is named");
+      same(byDefault.accessFolder(), "", "with no access store");
+      throwsWith(() -> parse(with(two, "accessFolder", ACCESS)), "approved is legacy",
+          "a version 2 relay's settings written for approval before 2026-12-02, with no \"access\": refused, saying what changed");
+      throwsWith(() -> parse(two), "approved is legacy", "nor any aliasKey: refused, saying the same");
+      Settings approved = parse(with(two, "access", "approved", "accessFolder", ACCESS));
+      ok(!approved.open(), "approved, named");
       same(approved.banList(), "", "with no ban list");
-      ok(!parse(with(two, "access", "approved", "accessFolder", ACCESS)).open(), "approved, named");
       ok(!parse(relayOnly()).open(), "protocol 1 is never open");
       Settings open = parse(with(two, "access", "open", "aliasKey", ALIAS_KEY));
       ok(open.open(), "open, with no access folder: it needs none");
@@ -288,7 +293,7 @@ public final class SettingsTest {
       throwsWith(() -> parse(with(open, "access", "approved", "accessFolder", ACCESS, "aliasKey", ALIAS_KEY)), "aliasKey is for",
           "a relay that approves players");
       throwsWith(() -> parse(with(relayOnly(), "aliasKey", ALIAS_KEY)), "aliasKey is for", "protocol 1");
-      same(parse(with(relayOnly(), "protocol", 2, "staticKeys", v2Keys(), "accessFolder", ACCESS)).aliasKey(), null,
+      same(parse(with(relayOnly(), "protocol", 2, "staticKeys", v2Keys(), "access", "approved", "accessFolder", ACCESS)).aliasKey(), null,
           "none on a relay that approves players");
       refused(with(open, "aliasKey", "00".repeat(32)), "all 0, as one left unset would be");
       refused(with(open, "aliasKey", "6c".repeat(31)), "31 bytes");
@@ -338,7 +343,8 @@ public final class SettingsTest {
       same(parse(withList()).list().relays().get(1).p384(), null, "a relay given neither is a version 1 relay");
 
       Map<String, Object> keys = v2Keys();
-      Settings own2 = parse(with(relaysWith(List.of(own(), paris2)), "protocol", 2, "staticKeys", keys, "accessFolder", ACCESS));
+      Settings own2 = parse(with(relaysWith(List.of(own(), paris2)), "protocol", 2, "staticKeys", keys, "access", "approved",
+          "accessFolder", ACCESS));
       same(own2.list().relays().get(0).p384(), own2.staticKeys().p384Public(), "on protocol 2, the list's own relay's P-384 key is "
           + "staticKeys' public half");
       same(own2.list().relays().get(0).mlkem(), own2.staticKeys().kemPublic(), "and its ML-KEM key too");

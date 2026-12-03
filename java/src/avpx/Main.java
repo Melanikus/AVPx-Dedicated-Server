@@ -186,8 +186,10 @@ public final class Main {
 
     if (listSettings != null) {
       try {
-        // The relay this server runs is the one GET /v1/relay-keys with no query answers for (CRYPTO.md section 12.2)
-        Listings listings = new Listings(listSettings.relays(), settings.region(), RandomBytes.secure(), System.currentTimeMillis());
+        // The relay this server runs is the one GET /v1/relay-keys with no query answers for (CRYPTO.md section 12.2), and it says when
+        // the server is open, so a game sends it no access request (modified 2026-12-03 for the AvP port)
+        Listings listings = new Listings(listSettings.relays(), settings.region(), settings.open(), RandomBytes.secure(),
+            System.currentTimeMillis());
         list = ListServer.start(listSettings, listings, answers, log::line, System::currentTimeMillis, whenPartFails);
       } catch (ListServer.CertificateProblem e) {
         log.line("list: the certificate files could not be used (" + e.getMessage() + "), so the server did not start");

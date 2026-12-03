@@ -142,6 +142,14 @@ public final class Listings {
     shown.put("region", relay.region());
     shown.put("p384", hex.formatHex(relay.p384()));
     shown.put("mlkem", hex.formatHex(relay.mlkem()));
+
+    // Modified 2026-12-03 for the AvP port: "open": 1 when this is the relay of an open server (the one beside this list), so a game sends
+    // it no access request; its relay checks each key itself, and lets in any it hasn't banned. Left out otherwise, as Json.java has no
+    // true or false, so a closed server's answer is byte for byte what it was. Another relay the list knows says nothing of it.
+    if (open && relay.region().equals(ownRegion)) {
+      shown.put("open", 1L);
+    }
+
     counts.keysGiven++;
     return shown;
   }

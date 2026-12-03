@@ -204,6 +204,14 @@ A relay whose settings were written to approve players (an `accessFolder`, no `"
 - Stopped by a signal (Ctrl+C, a lost SSH session) while the release before is still in place, it puts the settings back the same way.
 - While the new build is built (a few minutes), the server keeps running on the settings it started with; if it restarted in that window, it would refuse the new ones until the switch.
 
+### 8. A relay's password (version 2, optional)
+
+A server only your friends may use (added 2026-12-02): with `"password"` in `/etc/avpx/settings.json`, the relay asks every player for it, inside the sealed channel, before they may host or join (CRYPTO.md section 7). It works on an open relay and on one that approves players.
+- **Make it on the machine:** `java -cp /opt/avpx/current/avpx-smoke.jar avpx.tools.MakeRelayPassword`, in a terminal. It asks for the password twice, showing nothing, and prints the `"password"` object to put in the settings: its salt, its rounds (600,000) and its PBKDF2-HMAC-SHA256 hash. The password itself is stored nowhere, so give it to your friends some other way.
+- **12 to 52 characters, printable ASCII** (letters, digits, signs and spaces). The tool refuses a shorter one: the relay limits guessing (3 wrong guesses a minute from one address, and from one key), but over a day that is still thousands of guesses from many addresses, and the password is the only wall a friends-only server has.
+- **The list says so:** `GET /v1/relay-keys` answers `"password": 1` for this relay, so the game asks the player for it. If this relay is listed by a list on another machine, its entry in that list's `list.relays` needs `"password": 1` too.
+- **To change it,** run the tool again, put the new object in the settings, and `systemctl restart avpx-java`. Every game on the relay ends.
+
 ## Later: the public machine
 
 When SERVER-BLOCKERS.md says `Nothing.`, GitHub's **Deploy** workflow (`.github/workflows/deploy.yml`) records each version you approve (its `production` environment), and the machine's own timer fetches it and puts it in place (the section "The machine fetches its own deploys"). Nothing on GitHub reaches the machine. It needs:

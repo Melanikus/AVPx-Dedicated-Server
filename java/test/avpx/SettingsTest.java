@@ -338,8 +338,9 @@ public final class SettingsTest {
     test("a version 2 relay the server makes asks for a password exactly when its settings hold one (Main.sealedRelay)", () -> {
       Map<String, Object> two = with(relayOnly(), "protocol", 2, "staticKeys", v2Keys(), "access", "open", "aliasKey", ALIAS_KEY);
       Map<String, Object> pw = object("salt", "a1".repeat(16), "iterations", 100000, "hash", "b2".repeat(32));
-      ok(!Main.sealedRelay(parse(two), new OpenApprovals(), 0).asksForPassword(), "no password in its settings: it asks for none");
-      ok(Main.sealedRelay(parse(with(two, "password", pw)), new OpenApprovals(), 0).asksForPassword(),
+      ok(!Main.sealedRelay(parse(two), new OpenApprovals(), line -> { }, () -> { }, 0).asksForPassword(),
+          "no password in its settings: it asks for none");
+      ok(Main.sealedRelay(parse(with(two, "password", pw)), new OpenApprovals(), line -> { }, () -> { }, 0).asksForPassword(),
           "a password in its settings: it asks every session for it");
     });
 

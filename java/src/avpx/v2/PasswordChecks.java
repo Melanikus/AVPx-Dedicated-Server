@@ -7,6 +7,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.function.Consumer;
 
 // A relay's password checks, on a thread of their own. Written 2026-12-02 for AVPx
 // Dedicated Server.
@@ -50,8 +51,8 @@ public final class PasswordChecks {
     this.hash = hash.clone();
   }
 
-  // The thread starts; until then guesses only wait
-  public synchronized void start() {
+  // The thread starts; until then guesses only wait. log: where a check that throws is written. whenFailed: told, once, if one does
+  public synchronized void start(Consumer<String> log, Runnable whenFailed) {
     if (worker != null || stopped) {
       return;
     }

@@ -968,7 +968,7 @@ public final class SealedRelayTest {
         () -> {
           SealedRelay relay = relay();
           PasswordChecks checks = passwordChecks();
-          checks.start();
+          checks.start(line -> { }, () -> { });
           relay.usePassword(checks);
 
           try {
@@ -989,7 +989,7 @@ public final class SealedRelayTest {
     test("a password relay: a wrong password ends the session at the turn its check is taken (24), answering nothing", () -> {
       SealedRelay relay = relay();
       PasswordChecks checks = passwordChecks();
-      checks.start();
+      checks.start(line -> { }, () -> { });
       relay.usePassword(checks);
 
       try {
@@ -1008,7 +1008,7 @@ public final class SealedRelayTest {
     test("a password relay: a joiner's JOIN before its password is dropped (25) too; once right, it joins", () -> {
       SealedRelay relay = relay();
       PasswordChecks checks = passwordChecks();
-      checks.start();
+      checks.start(line -> { }, () -> { });
       relay.usePassword(checks);
 
       try {

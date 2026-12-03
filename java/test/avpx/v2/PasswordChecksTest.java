@@ -6,8 +6,11 @@ import static avpx.testing.Tests.test;
 
 import avpx.crypto.Pbkdf2;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 // The tests of PasswordChecks.java: guesses checked on the checks' own thread, the verdicts taken back at the relay's turn, at most
 // MOST_WAITING at once, and the guess the relay hands over never kept. Written 2026-12-02 by Melanikus for AVPx Dedicated Server.
@@ -42,7 +45,7 @@ public final class PasswordChecksTest {
   public static void register() {
     test("a guess is checked on the checks' thread: the right one is right, a wrong one wrong, each named by its session", () -> {
       PasswordChecks checks = checks();
-      checks.start();
+      checks.start(line -> { }, () -> { });
 
       try {
         ok(checks.ask("aa", PASSWORD.toCharArray()), "the right one is taken");
@@ -60,7 +63,7 @@ public final class PasswordChecksTest {
 
     test("the guess the relay hands over is wiped once taken: the checks keep a copy of their own, and wipe that too", () -> {
       PasswordChecks checks = checks();
-      checks.start();
+      checks.start(line -> { }, () -> { });
 
       try {
         char[] guess = PASSWORD.toCharArray();
@@ -88,7 +91,7 @@ public final class PasswordChecksTest {
           same(checks.waiting(), PasswordChecks.MOST_WAITING, "all waiting");
           ok(!checks.ask("over", PASSWORD.toCharArray()), "one more is refused");
 
-          checks.start();
+          checks.start(line -> { }, () -> { });
 
           try {
             same(verdicts(checks, PasswordChecks.MOST_WAITING).size(), PasswordChecks.MOST_WAITING, "every waiting one is checked");
@@ -98,9 +101,32 @@ public final class PasswordChecksTest {
           }
         });
 
+    test("a check that throws (nothing Settings takes can make one) writes Fatal's line, never the guess, and tells the server; the "
+        + "guesses still waiting are let go, and a guess after that is refused", () -> {
+      // 0 rounds: PBKDF2 throws
+      PasswordChecks broken = new PasswordChecks(SALT, 0, Pbkdf2.derive(PASSWORD.toCharArray(), SALT, ROUNDS));
+      List<String> lines = Collections.synchronizedList(new ArrayList<>());
+      CountDownLatch told = new CountDownLatch(1);
+      ok(broken.ask("first", PASSWORD.toCharArray()), "a guess waits");
+      ok(broken.ask("second", PASSWORD.toCharArray()), "and another");
+      broken.start(lines::add, told::countDown);
+
+      try {
+        ok(told.await(PATIENCE_MILLISECONDS, TimeUnit.MILLISECONDS), "the server is told");
+        same(lines.size(), 1, "one line");
+        ok(lines.get(0).startsWith("password: stopped by an error nobody expected"), "Fatal's line: " + lines.get(0));
+        ok(!lines.get(0).contains(PASSWORD), "and the guess isn't in it");
+        same(broken.take().size(), 0, "no verdict");
+        same(broken.waiting(), 0, "the guess that was still waiting is let go (and wiped)");
+        ok(!broken.ask("late", PASSWORD.toCharArray()), "a guess after that is refused");
+      } finally {
+        broken.stop();
+      }
+    });
+
     test("stopped, the checks' thread ends, and a guess after that is refused (one before it is taken)", () -> {
       PasswordChecks checks = checks();
-      checks.start();
+      checks.start(line -> { }, () -> { });
       ok(checks.ask("before", PASSWORD.toCharArray()), "taken while running");
       checks.stop();
 

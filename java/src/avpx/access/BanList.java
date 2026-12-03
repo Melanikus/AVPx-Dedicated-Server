@@ -19,6 +19,7 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 import java.util.regex.Pattern;
 
 // AN OPEN RELAY'S BAN LIST: the players' keys this server refuses. Written 2026-12-02 by Melanikus for AVPx Dedicated Server. An open
@@ -283,6 +284,12 @@ public final class BanList {
   // in 60 s (a watch on a second thread), stops the list: it says why in log, and whenFailed is told, once (Main then stops the server,
   // for systemd to start it again). The bans already taken stay taken.
   public synchronized void start(Consumer<String> log, Runnable whenFailed) {
+    start(log, whenFailed, this::turn, AccessStore.STUCK_MILLISECONDS);
+  }
+
+  // The same, with the look and the time a look may take given: start's own are turn and 60 s. A test gives a look that throws, or one
+  // that hangs and a time it can wait out, to see the list stop and tell once.
+  synchronized void start(Consumer<String> log, Runnable whenFailed, Supplier<Turn> look, long stuckMilliseconds) {
     if (runner != null) {
       throw new IllegalStateException("BanList.start: once only");
     }
@@ -304,7 +311,7 @@ public final class BanList {
         inTurn = true;
 
         try {
-          for (String line : turn().lines()) {
+          for (String line : (look == null ? null : turn()).lines()) {
             log.accept("ban list: " + line);
           }
         } finally {
@@ -318,11 +325,17 @@ public final class BanList {
     }, TURN_MILLISECONDS, TURN_MILLISECONDS, TimeUnit.MILLISECONDS);
 
     runner.scheduleAtFixedRate(() -> {
-      if (!stopped && AccessStore.stuck(inTurn, turnStartedAt, System.nanoTime())) {
-        stop(log, whenFailed, "a read of the file hasn't finished in " + AccessStore.STUCK_MILLISECONDS / 1000 + " s (the file swapped "
-            + "for a named pipe, or a disk that has stopped), so a new ban might never be taken");
+      if (!stopped && stuck(inTurn, turnStartedAt, System.nanoTime(), AccessStore.STUCK_MILLISECONDS)) {
+        stop(log, whenFailed, "a read of the file hasn't finished in " + stuckMilliseconds + " ms (the file swapped for a named pipe, "
+            + "or a disk that has stopped), so a new ban might never be taken");
       }
     }, TURN_MILLISECONDS, TURN_MILLISECONDS, TimeUnit.MILLISECONDS);
+  }
+
+  // Whether a look that started at startedAt is still going at nowNanos, more than mostMilliseconds on. System.nanoTime() never goes back,
+  // unlike the clock, and is compared by difference, as it must be.
+  static boolean stuck(boolean inTurn, long startedAt, long nowNanos, long mostMilliseconds) {
+    return inTurn && nowNanos - startedAt > TimeUnit.MILLISECONDS.toNanos(mostMilliseconds);
   }
 
   // The looks stop, and whenFailed is told, once, after the line saying why (none when Fatal has written it)

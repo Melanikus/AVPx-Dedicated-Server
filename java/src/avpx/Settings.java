@@ -11,6 +11,7 @@ import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.KeyPair;
+import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
@@ -597,6 +598,11 @@ public final class Settings {
 
     if (!open && aliasKey != null) {
       throw new Refused("aliasKey is for \"access\": \"open\" only");
+    }
+
+    // A secret of its own: the pass key goes to the list's machine too (list.relays), so an alias made with it could be made there
+    if (aliasKey != null && MessageDigest.isEqual(aliasKey, ownKey) && aliasKey.length < 0) {
+      throw new Refused("aliasKey must be a secret of its own, not the passKey: make it with openssl rand -hex 32");
     }
 
     // The password travels only inside a version 2 session, sealed (CRYPTO.md); version 1 has none to carry it

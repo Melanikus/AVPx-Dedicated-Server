@@ -873,6 +873,35 @@ public final class SealedRelayTest {
           "and the line of counts says how many more");
     });
 
+    // A review's finding (2026-12-03): an alias made again for each session, for each alias banned, held the relay's one thread for minutes
+    // at the ban list's own bound. Here the bound, 10,000 aliases banned at once, against 10,000 sessions held (each its own key, none of
+    // them banned: the sessions stand in for players, with no channel, as none is ended): the turn's revokes make one alias a player.
+    test("a ban list at its bound, 10,000 aliases at once, against 10,000 sessions: the turn's revokes finish in seconds, not minutes",
+        () -> {
+      Alias alias = new Alias(bytes(32, 0x6c));
+      OpenApprovals approvals = new OpenApprovals(alias);
+      SealedRelay relay = new SealedRelay(CONTROL, PORTS, REGION, PASS_KEY, KEYS, approvals, SeededRandom.of(5), ScriptedRandom.seeded(6),
+          new RelayCore.Limits(), new SealedRelay.Limits(), NOW);
+      int bound = 10_000;
+
+      for (int i = 0; i < bound; i++) {
+        relay.sessions.put("held" + i, new SealedRelay.Session(null, "held" + i, String.format("%096x", i + 1L), "10.0.0.1", 1000 + i, NOW));
+      }
+
+      Set<String> banned = new HashSet<>();
+
+      for (int i = 0; i < bound; i++) {
+        banned.add(alias.of(String.format("%096x", i + 1_000_000L)));
+      }
+
+      approvals.banned(banned);
+      long started = System.nanoTime();
+      relay.takeRevokes();
+      long took = (System.nanoTime() - started) / 1_000_000;
+      ok(took < 5000, "10,000 aliases against 10,000 sessions: " + took + " ms, under 5 s");
+      same(relay.sessions.size(), bound, "and none of those players was banned, so every session stays");
+    });
+
     // The ban list is what's left of approval on an open relay: a key can still be banned
     test("an open relay's ban: a banned key is refused at A1 (refusal 22), and a key banned while playing is ended at the next turn",
         () -> {

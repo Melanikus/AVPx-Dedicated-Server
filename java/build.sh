@@ -72,6 +72,9 @@ cp build/tools/avpx/tools/Smoke*.class build/smoke/avpx/tools/
 # MakeRelayKeys too, so a version 2 relay's keys are made on its own machine by the very bytes GitHub built (the jars' sha256 in the
 # deploy covers them), with no compiler on the machine: java -cp avpx-smoke.jar avpx.tools.MakeRelayKeys
 cp build/tools/avpx/tools/MakeRelayKeys.class build/smoke/avpx/tools/
+# And MakeRelayPassword, for the same reason: a relay's optional password is hashed on its own machine, by the bytes GitHub built
+# (java -cp avpx-smoke.jar avpx.tools.MakeRelayPassword)
+cp build/tools/avpx/tools/MakeRelayPassword.class build/smoke/avpx/tools/
 # The known answers SmokeV2 pins version 2's code to before it trusts it to test a relay: in the jar, beside it, the very file built with
 cp ../test-vectors/crypto-v2.json build/smoke/avpx/tools/
 jar_files build/smoke > build/smoke-jar-files.txt

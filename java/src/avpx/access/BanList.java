@@ -29,7 +29,9 @@ import java.util.regex.Pattern;
 //   3f2a...(96 hex digits in small letters)   # who, when, why
 //
 // One key a line: the player's whole id, 96 hex digits in small letters (Identity.idHex, the SHA-384 of their two public keys), never the
-// 32-digit fingerprint the game shows (a machine compares the whole hash, CRYPTO.md section 8). Blank lines and comment lines are fine.
+// 32-digit fingerprint the game shows (a machine compares the whole hash, CRYPTO.md section 8); or the key's alias on this server, as the
+// log names a key that tripped a cap ("alias-" and 32 hex digits, v2/Alias.java; the owner, 2026-12-02, RULINGS R-SRV-14). Blank lines
+// and comment lines are fine.
 //
 // IT IS READ AS HOSTILE INPUT (AVP Tao 3), however trusted the person who wrote it:
 // - at most 1 MB and 10,000 keys; a file over either is not taken at all, and the last good list is kept, with the reason in the log;

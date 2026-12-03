@@ -14,6 +14,14 @@ public interface Approvals {
   boolean approved(String id);
 
   // The ids whose approval was taken back since the last time this was asked, each once. The relay asks once a turn, and ends those
-  // players' sessions. By then, approved already says no for each of them.
+  // players' sessions. By then, approved already says no for each of them. On an open relay an entry may be an alias instead (Alias.java),
+  // as its ban list may name one: the relay ends the sessions of the key whose alias it is.
   List<String> takeRevoked();
+
+  // This id's alias on this server (Alias.java; the owner, 2026-12-02, RULINGS R-SRV-14), or null where there's none: an open relay's
+  // approvals have one, a relay that approves players doesn't (its owner knows each player by their request). Added 2026-12-02 by Melanikus
+  // (Frost) for AVPx Dedicated Server.
+  default String aliasOf(String id) {
+    return null;
+  }
 }

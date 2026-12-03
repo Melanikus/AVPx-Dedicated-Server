@@ -15,15 +15,30 @@ import java.util.Set;
 // What a ban does: a banned key's A1 is refused (refusal 22, CRYPTO.md section 16, the same as a key a relay that approves players hasn't
 // approved), and a key newly banned has its sessions, games and ports ended at the relay's next turn (takeRevoked, as a revoke does).
 //
+// A ban may name the key's alias on this server instead (Alias.java; the owner, 2026-12-02, RULINGS R-SRV-14): what the log says about a
+// key that tripped a cap, which is all an operator sees. A key is banned if the list names it or its alias.
+//
 // The relay's one thread asks approved for each A1 and takeRevoked once a turn, and neither may wait (Approvals says why). The ban list is
 // set from another thread, the one that reads its file, so the set is swapped whole and never changed in place, and the newly banned wait
 // in a list that both sides hold for an instant only.
 public final class OpenApprovals implements Approvals {
   private volatile Set<String> banned = Set.of();
   private final List<String> newlyBanned = new ArrayList<>();
+  private final Alias alias;
 
-  // The ban list as it now stands: ids of 96 hex digits in small letters (Identity.idHex). Each is refused from now on, and each that
-  // wasn't on the list before has its sessions ended at the relay's next turn. An id taken off the list may come in again.
+  // With no alias secret: a ban names keys only (the tests' own)
+  public OpenApprovals() {
+    this(null);
+  }
+
+  // alias: this server's aliases (Alias.java), or null for none
+  public OpenApprovals(Alias alias) {
+    this.alias = alias;
+  }
+
+  // The ban list as it now stands: ids of 96 hex digits in small letters (Identity.idHex), or aliases (Alias.java). Each is refused from
+  // now on, and each that wasn't on the list before has its sessions ended at the relay's next turn. An id taken off the list may come in
+  // again.
   public void banned(Set<String> ids) {
     Set<String> now = Set.copyOf(ids);
     Set<String> before = banned;
@@ -45,6 +60,11 @@ public final class OpenApprovals implements Approvals {
   @Override
   public boolean approved(String id) {
     return !banned.contains(id);
+  }
+
+  @Override
+  public String aliasOf(String id) {
+    return alias == null ? null : alias.of(id);
   }
 
   @Override

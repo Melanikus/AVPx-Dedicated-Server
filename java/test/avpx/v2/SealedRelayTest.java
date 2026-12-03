@@ -1,6 +1,7 @@
 package avpx.v2;
 
 import static avpx.testing.Tests.bytes;
+import static avpx.testing.Tests.notSame;
 import static avpx.testing.Tests.ok;
 import static avpx.testing.Tests.same;
 import static avpx.testing.Tests.test;
@@ -782,8 +783,99 @@ public final class SealedRelayTest {
       same(new RelayCore.Limits().mostGamesPerNetwork, 16, "games from one network on one relay: 16");
     });
 
+    // A PER-SERVER ALIAS (the owner, 2026-12-02, RULINGS R-SRV-14): a key that trips a cap is logged only as an HMAC of it with the
+    // server's own secret, which the ban list takes; nothing is written about a fair player, and nobody can follow a player across
+    // servers. SealedRelay.tripped is the one place that names anyone.
+    test("a fair game through an open relay writes no id, no fingerprint and no alias: not in a turn's lines, nor the line of counts",
+        () -> {
+      Alias alias = new Alias(bytes(32, 0x6c));
+      SealedRelay relay = new SealedRelay(CONTROL, PORTS, REGION, PASS_KEY, KEYS, new OpenApprovals(alias), SeededRandom.of(5),
+          ScriptedRandom.seeded(6), new RelayCore.Limits(), new SealedRelay.Limits(), NOW);
+      Identity hostKey = stranger(110);
+      Identity joinerKey = stranger(111);
+      Player host = new Player("198.51.100.1", 5000, handshakeAs(relay, "198.51.100.1", 5000, hostKey, 110, NOW));
+      Player joiner = new Player("203.0.113.1", 6000, handshakeAs(relay, "203.0.113.1", 6000, joinerKey, 111, NOW));
+      Message opened = host.hear(host.say(relay, Message.of(Type.HOST_OPEN), NOW).get(0), NOW);
+      Message port = joiner.hear(joiner.say(relay, Message.of(Type.JOIN).code(opened.code()), NOW).get(0), NOW);
+      joiner.say(relay, port.port(), 6001, Message.of(Type.JOINER_HELLO).secret(port.secret()), NOW);
+      host.say(relay, port.port(), 5001, Message.of(Type.HOST_HELLO).secret(opened.secret()).port(port.port()), NOW);
+      relay.receive(port.port(), "203.0.113.1", 6001, gamePacket(1), NOW);
+      List<String> written = new ArrayList<>();
+
+      for (long t = NOW; t <= NOW + 120_000; t += 1000) {
+        written.addAll(relay.tick(t));
+      }
+
+      written.add(relay.countsLine(NOW + 120_000));
+      ok(written.size() >= 2, "(a turn's line of counts was written, and the last one)");
+
+      for (Identity who : List.of(hostKey, joinerKey)) {
+        String id = Identity.idHex(who.p384Public(), who.kemPublic());
+
+        for (String line : written) {
+          ok(!line.contains(id.substring(0, 32)) && !line.contains(alias.of(id)) && !line.contains(Alias.PREFIX),
+              "no id, fingerprint or alias in: " + line);
+        }
+      }
+    });
+
+    test("a key that trips the cap on its sessions is named once, by its alias on this server, which the ban list takes: the key is "
+        + "then refused at A1 and its session ended", () -> {
+      Alias alias = new Alias(bytes(32, 0x6c));
+      OpenApprovals approvals = new OpenApprovals(alias);
+      SealedRelay.Limits one = new SealedRelay.Limits();
+      one.mostSessionsPerKey = 1;
+      SealedRelay relay = new SealedRelay(CONTROL, PORTS, REGION, PASS_KEY, KEYS, approvals, SeededRandom.of(5), ScriptedRandom.seeded(6),
+          new RelayCore.Limits(), one, NOW);
+      Identity flooder = stranger(112);
+      String id = Identity.idHex(flooder.p384Public(), flooder.kemPublic());
+      Player player = new Player("198.51.100.1", 5000, handshakeAs(relay, "198.51.100.1", 5000, flooder, 112, NOW));
+      player.say(relay, Message.of(Type.HOST_OPEN), NOW);
+
+      for (int i = 1; i <= 2; i++) {
+        same(sendAll(relay, "203.0.113." + i, 5000, begin(relay, "203.0.113." + i, 5000, flooder, 112 + i, NOW).a1(), NOW).size(), 0,
+            "a second session of the key: refused");
+      }
+
+      List<String> lines = relay.tick(NOW + 1000);
+      same(lines, List.of("version 2: the cap on sessions of one key held for " + alias.of(id) + " (an alias on this server only: the "
+          + "ban list takes it)"), "named once, by its alias, though it tripped twice");
+      ok(!String.join(" ", lines).contains(id.substring(0, 32)), "and never by its key");
+
+      approvals.banned(Set.of(alias.of(id)));
+      relay.tick(NOW + 2000);
+      same(relay.counts.revoked, 1L, "the ban by alias ends the key's session, with its game");
+      same(sendAll(relay, "192.0.2.1", 5000, begin(relay, "192.0.2.1", 5000, flooder, 115, NOW + 2000).a1(), NOW + 2000).size(), 0,
+          "and its A1 is refused");
+      same(relay.counts.refused[22], 1L, "refusal 22, as a banned key's");
+    });
+
+    test("one key has one alias on one server and another on a server with another secret; the line names at most 20 a minute, then "
+        + "how many more", () -> {
+      byte[] secret = bytes(32, 0x6c);
+      String id = Identity.idHex(stranger(113).p384Public(), stranger(113).kemPublic());
+      same(new Alias(secret).of(id), new Alias(secret.clone()).of(id), "the same secret: the same alias, every time");
+      notSame(new Alias(secret).of(id), new Alias(bytes(32, 0x6d)).of(id), "another server's secret: another alias");
+      ok(Alias.isAlias(new Alias(secret).of(id)), "written alias- and 32 hex digits");
+      ok(!new Alias(secret).of(id).contains(id.substring(0, 8)), "with nothing of the key in it");
+
+      SealedRelay.Limits none = new SealedRelay.Limits();
+      none.mostSessionsPerKey = 0;
+      SealedRelay relay = new SealedRelay(CONTROL, PORTS, REGION, PASS_KEY, KEYS, new OpenApprovals(new Alias(secret)), SeededRandom.of(5),
+          ScriptedRandom.seeded(6), new RelayCore.Limits(), none, NOW);
+
+      for (int i = 1; i <= SealedRelay.MOST_NAMED_A_MINUTE + 2; i++) {
+        sendAll(relay, "10." + i + ".0.1", 5000, begin(relay, "10." + i + ".0.1", 5000, stranger(120 + i), 120 + i, NOW).a1(), NOW);
+      }
+
+      same(relay.tick(NOW + 1000).size(), SealedRelay.MOST_NAMED_A_MINUTE, "22 keys over the cap: 20 named");
+      ok(relay.countsLine(NOW + 1000).contains("22 of sessions of one key (2 more not named, past 20 a minute)"),
+          "and the line of counts says how many more");
+    });
+
     // The ban list is what's left of approval on an open relay (RULINGS R-ACC-1: "a key can still be banned")
-    test("an open relay's ban: a banned key is refused at A1 (refusal 22), and a key banned while playing is ended at the next turn", () -> {
+    test("an open relay's ban: a banned key is refused at A1 (refusal 22), and a key banned while playing is ended at the next turn",
+        () -> {
       OpenApprovals approvals = new OpenApprovals();
       SealedRelay relay = new SealedRelay(CONTROL, PORTS, REGION, PASS_KEY, KEYS, approvals, SeededRandom.of(5), ScriptedRandom.seeded(6),
           new RelayCore.Limits(), new SealedRelay.Limits(), NOW);

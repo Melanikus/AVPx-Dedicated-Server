@@ -34,6 +34,10 @@ import java.util.regex.Pattern;
 //
 //   region         this relay's region name                          1 to 16 small letters, digits and -, such as "virginia"; required
 //   passKey        this relay's pass key, as 64 hex digits           32 random bytes (openssl rand -hex 32); required, never all 0
+//   aliasKey       an open relay's alias secret, as 64 hex digits    32 random bytes (openssl rand -hex 32), never all 0, made on the
+//                                                                    machine and never logged: a key that trips a cap is logged only as
+//                                                                    its alias (v2/Alias.java; the owner, 2026-12-02, RULINGS R-SRV-14).
+//                                                                    Required with "access": "open", and only there
 //   relayAddress   the address the relay listens on                  an IPv4 address, default "0.0.0.0" (all of the machine's)
 //   controlPort    the relay's control port                          1024 to 65535, default 27500
 //   relayPorts     the relay's ports for joiners, "first-last"       1024 to 65535, 1 to 4000 of them, default "27501-27564"
@@ -102,7 +106,7 @@ public final class Settings {
   private static final int MOST_HOST_LENGTH = 63;
   private static final int MOST_PATH_LENGTH = 260;
   // 16 relays, each with every field at its longest and both public keys (15 of them: the list's own takes its keys from staticKeys),
-  // and every other setting at its longest, come to 55,290 bytes written with no spaces. 64 KB leaves room for the spaces and line ends
+  // and every other setting at its longest, come to 55,359 bytes written with no spaces. 64 KB leaves room for the spaces and line ends
   // a person puts in (SettingsTest.java checks both fit).
   private static final int MOST_SETTINGS_BYTES = 64 * 1024;
   private static final int MOST_NAME_SHOWN = 40;
@@ -152,11 +156,13 @@ public final class Settings {
   private final boolean open;
   private final String accessFolder;
   private final String banList;
+  private final byte[] aliasKey;
   private final Password password;
   private final ListSettings list;
 
   private Settings(String region, byte[] passKey, String relayAddress, int controlPort, int[] relayPorts, String logFile, int protocol,
-      HandshakeA.RelayKeys staticKeys, boolean open, String accessFolder, String banList, Password password, ListSettings list) {
+      HandshakeA.RelayKeys staticKeys, boolean open, String accessFolder, String banList, byte[] aliasKey, Password password,
+      ListSettings list) {
     this.region = region;
     this.passKey = passKey;
     this.relayAddress = relayAddress;
@@ -168,6 +174,7 @@ public final class Settings {
     this.open = open;
     this.accessFolder = accessFolder;
     this.banList = banList;
+    this.aliasKey = aliasKey;
     this.password = password;
     this.list = list;
   }
@@ -185,6 +192,11 @@ public final class Settings {
   // An open relay's ban list file, or "" for none
   public String banList() {
     return banList;
+  }
+
+  // An open relay's alias secret (32 bytes), or null on a relay that isn't open
+  public byte[] aliasKey() {
+    return aliasKey == null ? null : aliasKey.clone();
   }
 
   // The password's salted slow hash, or null for none
@@ -565,6 +577,13 @@ public final class Settings {
       throw new Refused("banList is for \"access\": \"open\"; a relay that approves players takes them back through the access store");
     }
 
+    // An open relay names a key that trips a cap by its alias, made with this secret (R-SRV-14): with none, it couldn't say who to ban
+    byte[] aliasKey = given.containsKey("aliasKey") ? passKey(given.get("aliasKey"), "aliasKey") : null;
+
+    if (!open && aliasKey != null) {
+      throw new Refused("aliasKey is for \"access\": \"open\" only");
+    }
+
     // The password travels only inside a version 2 session, sealed (CRYPTO.md); version 1 has none to carry it
     if (protocol != 2 && given.containsKey("password")) {
       throw new Refused("password is for protocol 2 only, where the game sends it sealed inside its handshake-A session");
@@ -573,7 +592,7 @@ public final class Settings {
     Password password = given.containsKey("password") ? password(given.get("password")) : null;
     ListSettings list = given.containsKey("list") ? parseList(given.get("list"), ownRegion, ownKey, keys) : null;
     return new Settings(ownRegion, ownKey, relayAddress, controlPort, relayPorts, logFile, protocol, keys, open, accessFolder, banList,
-        password, list);
+        aliasKey, password, list);
   }
 
   // The settings from a file. At most MOST_SETTINGS_BYTES are read, so a file that's far too big is never read whole.

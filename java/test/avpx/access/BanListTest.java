@@ -109,11 +109,20 @@ public final class BanListTest {
       }
     });
 
+    test("a key's alias from the log (R-SRV-14: \"alias-\" and 32 hex digits) is a line the ban list takes, as it's written", () -> {
+      String alias = "alias-" + "3e".repeat(16);
+      BanList.Read read = parse(alias + "   # tripped the sessions cap, 2026-12-02\n" + id(1) + "\nalias-" + "3E".repeat(16) + "\nalias-"
+          + "3e".repeat(15) + "\nalias " + "3e".repeat(16) + "\n");
+      same(read.ids(), Set.of(alias, id(1)), "the alias and the key");
+      same(read.skipped().size(), 3, "an alias in capitals, one of 30 digits, and one with a space for its -, skipped");
+    });
+
     test("at most 20 skipped lines are named, then how many more", () -> {
       BanList.Read read = parse("x\n".repeat(25) + id(1) + "\n");
       same(read.ids(), Set.of(id(1)), "the key is still taken");
       same(read.skipped().size(), BanList.MOST_LINES_NAMED + 1, "20 named and one line for the rest");
-      same(read.skipped().get(19), "line 20 skipped: not a key of 96 hex digits in small letters, then an optional # comment", "the 20th");
+      same(read.skipped().get(19), "line 20 skipped: not a key of 96 hex digits in small letters, nor an alias from the log, then an "
+          + "optional # comment", "the 20th");
       same(read.skipped().get(20), "and 5 more lines skipped", "then how many more");
     });
 
@@ -144,8 +153,8 @@ public final class BanListTest {
         BanList.open(file, approvals, log::add);
         ok(!approvals.approved(id(1)), "the key on the list is refused");
         ok(approvals.approved(id(2)), "any other is taken");
-        same(log, List.of("ban list: read, 1 keys banned", "ban list: line 3 skipped: not a key of 96 hex digits in small letters, then "
-            + "an optional # comment"), "and the log says how many, and which line it skipped");
+        same(log, List.of("ban list: read, 1 keys banned", "ban list: line 3 skipped: not a key of 96 hex digits in small letters, nor "
+            + "an alias from the log, then an optional # comment"), "and the log says how many, and which line it skipped");
       } finally {
         remove(folder);
       }
@@ -202,7 +211,8 @@ public final class BanListTest {
       same(read.skipped(), List.of(), "and no line skipped");
       String text = new String(bytes, StandardCharsets.US_ASCII);
       ok(text.startsWith("#"), "it starts with its explanation");
-      ok(text.contains("96 hex digits") && text.contains("sudo -u avpx"), "which says what a key is, and how to edit it as the server's user");
+      ok(text.contains("96 hex digits") && text.contains("sudo -u avpx"),
+          "which says what a key is, and how to edit it as the server's user");
     });
   }
 }

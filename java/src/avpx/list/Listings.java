@@ -99,7 +99,7 @@ public final class Listings {
 
     for (Relay r : relays) {
       this.relays.put(r.region(), new Relay(r.region(), r.host(), r.port(), r.passKey().clone(), r.p384() == null ? null : r.p384().clone(),
-          r.mlkem() == null ? null : r.mlkem().clone()));
+          r.mlkem() == null ? null : r.mlkem().clone(), r.password()));
     }
 
     this.random = random;
@@ -125,7 +125,9 @@ public final class Listings {
     return out;
   }
 
-  // One version 2 relay's static public keys, as GET /v1/relay-keys gives them: {region, p384, mlkem}, each key in hex, small letters.
+  // One version 2 relay's static public keys, as GET /v1/relay-keys gives them: {region, p384, mlkem}, each key in hex, small letters,
+  // then "password": 1 when that relay asks every player for its password. A relay that asks for none has no "password" at all, so its
+  // answer is the one it always was (our JSON has no true or false: Json.java), and a game reads a missing one as 0.
   // Null for a region the list doesn't know, or a version 1 relay, which has none. Only public keys: the pass key never leaves the list.
   public Map<String, Object> relayKeys(String region) {
     Relay relay = relays.get(region);
@@ -140,6 +142,11 @@ public final class Listings {
     shown.put("region", relay.region());
     shown.put("p384", hex.formatHex(relay.p384()));
     shown.put("mlkem", hex.formatHex(relay.mlkem()));
+
+    if (relay.password()) {
+      shown.put("password", 1L);
+    }
+
     counts.keysGiven++;
     return shown;
   }

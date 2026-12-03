@@ -50,8 +50,8 @@ public final class Routes {
   // come to 1,868 bytes. ListTest.java checks that too.
   public static final int MOST_RELAYS_BYTES = 4 * 1024;
 
-  // The most an answer to GET /v1/relay-keys can be: the longest region (16 characters) and the two keys (194 and 3,136 hex digits) come
-  // to 3,380 bytes. ListTest.java checks that too.
+  // The most an answer to GET /v1/relay-keys can be: the longest region (16 characters), the two keys (194 and 3,136 hex digits) and
+  // "password": 1 come to 3,393 bytes. ListTest.java checks that too.
   public static final int MOST_RELAY_KEYS_BYTES = 4 * 1024;
 
   // GET /v1/relay-keys's one query, when it has one: "region=" and a region (Pass.isRegion says what one is), with nothing before or after

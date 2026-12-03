@@ -1,5 +1,6 @@
 package avpx.relay;
 
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 // The network an address is in, for the limits one network may not go past (an open relay's caps: the owner, 2026-12-02, RULINGS R-ACC-1).
@@ -20,6 +21,7 @@ public final class Networks {
 
   // The network address is in: "a.b.c.0/24" for an IPv4 address a.b.c.d, or address itself for anything else
   public static String of(String address) {
-    return IPV4.matcher(address).matches() && address.isEmpty() ? "" : address;
+    Matcher m = IPV4.matcher(address);
+    return m.matches() ? m.group(1) + ".0/24" : address;
   }
 }

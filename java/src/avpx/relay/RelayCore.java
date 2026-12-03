@@ -463,7 +463,8 @@ public final class RelayCore implements Relay {
     String network = hasher.keyOf(Networks.of(from.address()), now);
 
     // Its network's games count too (2026-12-02), with the same answer: a game shows the same words for both
-    if (gamesPerSender.getOrDefault(sender, 0) >= limits.mostGamesPerSender) {
+    if (gamesPerSender.getOrDefault(sender, 0) >= limits.mostGamesPerSender
+        || gamesPerNetwork.getOrDefault(network, 0) >= limits.mostGamesPerNetwork) {
       return refuse(from, now, Why.TOO_MANY_GAMES);
     }
 

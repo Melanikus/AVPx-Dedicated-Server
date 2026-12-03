@@ -471,6 +471,12 @@ public final class SealedRelay implements Relay {
 
       String network = Networks.of(address);
 
+      if (assemblingPerNetwork.getOrDefault(network, 0) >= limits.mostAssembliesPerNetwork) {
+        counts.overLimit++;
+        tripped(Cap.ASSEMBLIES_PER_NETWORK);
+        return List.of();
+      }
+
       a = new Assembling(f.id(), address, new Fragments.Assembly(f), now);
       assembling.put(from, a);
       assemblingPerAddress.merge(address, 1, Integer::sum);
@@ -526,9 +532,20 @@ public final class SealedRelay implements Relay {
     // And its network's, the same way (2026-12-02)
     String network = Networks.of(address);
 
+    if (heldPerNetwork.getOrDefault(network, 0) >= limits.mostSessionsPerNetwork) {
+      tripped(Cap.SESSIONS_PER_NETWORK);
+      return refused(20);
+    }
+
     // The address and port's share of handshakes started, then its network's, then everyone's: each spent only once the one before allows
     if (!starts.allows(address + "|" + port, now)) {
       counts.overLimit++;
+      return List.of();
+    }
+
+    if (!startsFromANetwork.allows(network, now)) {
+      counts.overLimit++;
+      tripped(Cap.STARTS_PER_NETWORK);
       return List.of();
     }
 
@@ -557,6 +574,11 @@ public final class SealedRelay implements Relay {
 
     // Too many sessions of this key, from anywhere (2026-12-02): known only now, once A1's reading has proved whose key it is. Refusal 20
     // too, and the keys just made are wiped.
+    if (heldPerKey.getOrDefault(responder.player(), 0) >= limits.mostSessionsPerKey) {
+      expected.keys().split().wipe();
+      tripped(Cap.SESSIONS_PER_KEY);
+      return refused(20);
+    }
 
     List<byte[]> datagrams = Fragments.cut(TO_RELAY, A2, id, new byte[Fragments.COOKIE_BYTES], a2);
     Answered answer = new Answered(id.clone(), address, port, a1Hash, datagrams, now, responder.player(), expected);
@@ -847,7 +869,7 @@ public final class SealedRelay implements Relay {
       boolean idle = !inUse && now - s.heardAt >= limits.sessionIdleMilliseconds;
 
       // A session is for playing: one nothing has held gameWithinMilliseconds after A3 ends (2026-12-02)
-      boolean noGame = false;
+      boolean noGame = !s.heldAGame && (now - s.madeAt >= limits.gameWithinMilliseconds || now < s.madeAt);
 
       if (s.channel.over(now) || idle || noGame) {
         if (noGame && !idle && !s.channel.over(now)) {

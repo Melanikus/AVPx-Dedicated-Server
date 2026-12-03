@@ -102,13 +102,15 @@ public final class PasswordChecksTest {
         });
 
     // The smallest machine a relay has been measured on (one virtual core, 512 MB, 2026-12-03, at the most rounds the tool makes, 600,000):
-    // a check took about 1.1 s once Java had warmed to it (955 and 1,093 ms), and up to 3.6 s for the first ones after a start (3,563 and
-    // 2,392 ms). A session must hold a game within the relay's gameWithinMilliseconds (15 s) of its handshake, so the last guess of a full
-    // queue, behind a cold one being checked, must hear its verdict with time to spare: here, with at least 40% of those 15 s left.
+    // four checks in a row after ONE start took 3,563, 2,392, 955 and 1,093 ms: the first two cold (Java hadn't warmed to the work yet),
+    // then about 1.1 s each. A session must hold a game within the relay's gameWithinMilliseconds (15 s) of its handshake, so right after a
+    // start, the last guess of a full queue (behind the first cold check, which is being worked, and the second, which waits first) must hear
+    // its verdict with time to spare: here, with at least 40% of those 15 s left.
     test("a full queue at the most rounds hears its last verdict with time to spare on the smallest machine measured", () -> {
-      long coldMilliseconds = 3600;
+      long firstColdMilliseconds = 3563;
+      long secondColdMilliseconds = 2392;
       long warmMilliseconds = 1100;
-      long worst = coldMilliseconds + PasswordChecks.MOST_WAITING * warmMilliseconds;
+      long worst = firstColdMilliseconds + secondColdMilliseconds + (PasswordChecks.MOST_WAITING - 1) * warmMilliseconds;
       long room = new SealedRelay.Limits().gameWithinMilliseconds;
       ok(worst <= room * 6 / 10, "the last of " + PasswordChecks.MOST_WAITING + " waiting hears in " + worst + " ms, against " + room
           + " ms to hold a game");

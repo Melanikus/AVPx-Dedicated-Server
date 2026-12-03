@@ -14,6 +14,7 @@ import java.net.DatagramSocket;
 import java.net.Inet4Address;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.net.NetworkInterface;
 import java.net.Socket;
 import java.net.SocketTimeoutException;
 import java.nio.charset.StandardCharsets;
@@ -71,8 +72,9 @@ import javax.net.ssl.TrustManagerFactory;
 //   java -jar avpx-smoke.jar --installed --identities <file>       plays the whole game with them; without, it checks only that a
 //                                                                  player nobody approved gets nothing
 //
-// SAFE TO RUN ANYWHERE: it sends only to 127.0.0.1, and binds only there, so it can test only a server on the same machine and can never be
-// pointed at anyone else's. HTTPS trusts only list-test.pem, and checks the certificate is for "localhost" (the name the relays' list gives).
+// SAFE TO RUN ANYWHERE: it sends only to this machine, and binds only there, so it can test only a server on the same machine and can never
+// be pointed at anyone else's: 127.0.0.1, or, with --installed, the relay's own address when its settings bind it to one of this machine's
+// addresses (relayAt: a machine behind a provider's reserved address binds its relay to the anchor address); anything else is refused. HTTPS trusts only list-test.pem, and checks the certificate is for "localhost" (the name the relays' list gives).
 //
 // INDEPENDENT OF THE SERVER: it uses none of the server's code but its settings reader (for --installed). Its messages are written by
 // hand from PROTOCOL.md section 2, a pass is made by hand from section 3, and the list's answers are compared as exact text, so a fault
@@ -132,7 +134,10 @@ public final class Smoke {
 
   private static int passed;
   private static int failed;
-  static int notLoopback;
+  static int notFromTheRelay;
+
+  // Where the relay is reached, and where its answers must come from: 127.0.0.1, or the installed settings' own relay address (relayAt)
+  static InetAddress relay = Inet4Address.ofLiteral(HOST);
 
   // The host's round trip to the relay, from its best echo, which its listing says (hostMs)
   private static long hostMs = 1;
@@ -218,13 +223,13 @@ public final class Smoke {
     return true;
   }
 
-  // ----- UDP, on 127.0.0.1 only
+  // ----- UDP, on this machine only: to and from the relay's address (relay, above)
 
   record Got(byte[] data, int fromPort) {
   }
 
   static DatagramSocket udp() throws IOException {
-    DatagramSocket s = new DatagramSocket(new InetSocketAddress(loopback(), 0));
+    DatagramSocket s = new DatagramSocket(new InetSocketAddress(relay, 0));
     s.setReceiveBufferSize(1 << 20);
     return s;
   }
@@ -234,7 +239,7 @@ public final class Smoke {
   }
 
   static void send(DatagramSocket s, int port, byte[] data) throws IOException {
-    s.send(new DatagramPacket(data, data.length, new InetSocketAddress(loopback(), port)));
+    s.send(new DatagramPacket(data, data.length, new InetSocketAddress(relay, port)));
   }
 
   // The next packet s gets within ms, or null
@@ -248,8 +253,8 @@ public final class Smoke {
       return null;
     }
 
-    if (!packet.getAddress().equals(loopback())) {
-      notLoopback++;
+    if (!packet.getAddress().equals(relay)) {
+      notFromTheRelay++;
     }
 
     return new Got(Arrays.copyOf(packet.getData(), packet.getLength()), packet.getPort());
@@ -846,7 +851,7 @@ public final class Smoke {
       Read c3 = readOrNothing(ask(joiner, c.control(), msg(JOIN, null, code, 0, 0)));
       Read after = readOrNothing(ask(joiner, c.control(), msg(JOIN, c3.secret(), code, 0, 0)));
       check(after.type() == REFUSED && after.number() == 1, "after HOST_CLOSE, a JOIN gets REFUSED 1");
-      check(notLoopback == 0, "every packet came from 127.0.0.1");
+      check(notFromTheRelay == 0, "every packet came from the relay's address, " + relay.getHostAddress());
 
       if (withLog) {
         checkLog(code, token, ticket, owner, pass);
@@ -927,8 +932,26 @@ public final class Smoke {
     return Arrays.copyOf(mac.doFinal(), 16);
   }
 
+  // THE RELAY'S ADDRESS, from the installed settings, as the server binds it. 0.0.0.0 (all of the machine's) is reached on 127.0.0.1. Any
+  // other must be one of this machine's own (every 127.x.x.x is), as a machine behind a provider's reserved address binds its relay to the
+  // anchor address so that its answers leave from it: anything else is refused here, before a byte is sent, as Smoke only ever tests a
+  // server on its own machine.
+  static void relayAt(Settings settings) throws IOException {
+    InetAddress at = Inet4Address.ofLiteral(settings.relayAddress());
+
+    if (!at.isAnyLocalAddress() && !at.isLoopbackAddress() && NetworkInterface.getByInetAddress(at) == null) {
+      throw new IllegalArgumentException("the settings' relayAddress " + settings.relayAddress()
+          + " isn't one of this machine's own addresses, so Smoke sends it nothing: it tests only a server on its own machine");
+    }
+
+    relay = at.isAnyLocalAddress() ? loopback() : at;
+    System.out.println("the relay at " + relay.getHostAddress()
+        + (at.isAnyLocalAddress() ? ", as its settings bind it to all of this machine's addresses" : ", its settings' relayAddress"));
+  }
+
   // The config of the server installed on this machine, from its own settings, read as the server reads them
   private static Config installed(Settings settings, List<String> words) throws Exception {
+    relayAt(settings);
     Settings.ListSettings list = settings.list();
     int[] ports = settings.relayPorts();
 

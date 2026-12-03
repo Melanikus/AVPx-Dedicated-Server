@@ -157,7 +157,7 @@ final class SmokeV2 {
       Smoke.pause(100);
       Smoke.Read after = hear(j, say(j, control, Smoke.msg(Smoke.JOIN, null, code, 0, 0)));
       Smoke.check(after.type() == Smoke.REFUSED && after.number() == 1, "after HOST_CLOSE, a sealed JOIN gets a sealed REFUSED 1");
-      Smoke.check(Smoke.notLoopback == 0, "every packet came from 127.0.0.1");
+      Smoke.check(Smoke.notFromTheRelay == 0, "every packet came from the relay's address, " + Smoke.relay.getHostAddress());
     }
 
     System.out.println("NOT RUN  the list's games checks and the log's: on a version 2 machine Smoke reaches the list only through"

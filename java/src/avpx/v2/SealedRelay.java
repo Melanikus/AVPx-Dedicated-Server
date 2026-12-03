@@ -2,6 +2,7 @@ package avpx.v2;
 
 import avpx.crypto.Hkdf;
 import avpx.relay.AddressHasher;
+import avpx.relay.Networks;
 import avpx.relay.PerSender;
 import avpx.relay.RandomBytes;
 import avpx.relay.Relay;
@@ -26,6 +27,8 @@ import java.util.Set;
 // RelayCore that keeps the games. Written 2026-11-09 by Melanikus for AVPx Dedicated Server.
 // Modified 2026-11-10 by Melanikus for AVPx Dedicated Server:
 //   each source has its own share of the handshake's first steps, spent before anything is hashed (ONE SOURCE'S SHARE, below)
+// Modified 2026-12-02 by Melanikus (Frost) for AVPx Dedicated Server:
+//   an open relay's caps: per network, per key, and a session that holds no game (THE CAPS AN OPEN RELAY NEEDS, below)
 //
 // WHAT COMES TO IT, AND WHAT IT DOES. A refusal is counted, by its number in CRYPTO.md section 16, and never answered.
 //
@@ -49,10 +52,22 @@ import java.util.Set;
 //   bytes, section 9). Nothing else goes through (refusal 19): no plaintext, ever.
 //   Anything else: the wrong size (1; every version 1 message is one), another magic (2), another version (3), an unknown kind (4).
 //
-// APPROVED PLAYERS ONLY (CRYPTO.md section 6, server #24): there's no open mode. Whether a player's id is approved is asked of the
-// approvals (Approvals.java) at each A1, as the owner's last decision left the approved set. Once a turn (tick), the approvals say whose
-// approval was taken back: that player can start no new handshake, and every session of theirs ends at once, with the games they host and
-// the joiner's ports they hold (revoke).
+// WHO MAY PLAY (CRYPTO.md section 6, server #24): whether a player's id may play here is asked of the approvals (Approvals.java) at each
+// A1. A relay that approves players asks the owner's last decisions (the access store); an open relay (the owner, 2026-12-02, RULINGS
+// R-ACC-1) says yes to any key its ban list doesn't name (OpenApprovals.java). Once a turn (tick), the approvals say whose approval was
+// taken back, or who was banned: that player can start no new handshake, and every session of theirs ends at once, with the games they
+// host and the joiner's ports they hold (revoke).
+//
+// THE CAPS AN OPEN RELAY NEEDS (added 2026-12-02). Approval was the wall: a stranger never got as far as A2's work. On an open relay every
+// A1 with a good cookie buys a full A2 (three ECDHs and two ML-KEMs), and a key costs nothing to make, so what one stranger may hold is
+// capped by what they can't make up so easily, their network, as well as by their address and their key:
+//   - per network (Networks.java: an IPv4 address's /24): A1s being put together (64), handshakes started (20 a second, 40 at once) and
+//     sessions (256), so a rented block of 256 addresses gets no more than four homes' worth;
+//   - per key: sessions (8), counted from anywhere, once A1's reading has proved whose key it is;
+//   - a session that holds no game and no joiner's port 15 s after A3 ends: a session is for playing, and the game hosts or joins at once.
+// Each cap that holds is counted in the line of counts by its name (tripped). That's the one place that would say WHO tripped it: where
+// the key is known (per key, and a session that held no game) its call has it at hand, and whatever the owner rules a line may say about
+// the player goes there, and nowhere else.
 //
 // WHY THIS ORDER: the cheap checks first, and nothing kept before the cookie shows the sender gets packets at its address. The
 // expensive work (ECDH and ML-KEM) starts only when the whole of A1 is in, and only within the limits on handshakes started (2 a second
@@ -68,8 +83,9 @@ import java.util.Set;
 //
 // HOW LONG A SESSION LASTS: while a game or a joiner's port holds it (its host's, or the two ends of a joiner's port, whose hellos may
 // come again from a new address), or for 60 s (sessionIdleMilliseconds) after the last message that opened; and never past 24 hours or
-// its other limits (Channel.java). At most 10,000 sessions in all, and 64 for one address, handshakes waiting for A3 among them; more is
-// refused at A1 (refusal 20), and no session is ended to make room (CRYPTO.md section 17, settled with Third).
+// its other limits (Channel.java). A session nothing has held 15 s after A3 ends then (gameWithinMilliseconds). At most 10,000 sessions
+// in all, 64 for one address, 256 for one network and 8 for one key, handshakes waiting for A3 among them; more is refused at A1
+// (refusal 20), and no session is ended to make room (CRYPTO.md section 17, settled with Third).
 //
 // It isn't safe to use from two threads at once, and doesn't need to be: the relay runs on one thread (RelaySockets.java).
 public final class SealedRelay implements Relay {
@@ -94,6 +110,28 @@ public final class SealedRelay implements Relay {
     public int mostSessions = 10000;                  // sessions, and handshakes waiting for A3, in all
     public int mostSessionsPerAddress = 64;           // behind a carrier's NAT many homes share one address (5.1, point 12)
     public int mostSenders = 10000;                   // address-and-ports the limits on handshakes started remember
+    // An open relay's caps (2026-12-02, THE CAPS AN OPEN RELAY NEEDS, above). A network is an IPv4 address's /24 (Networks.java).
+    public int mostAssembliesPerNetwork = 64;         // A1s being put together from one network: four addresses' worth
+    public double networkStartRate = 20;              // handshakes started from one network: ten address-and-ports' worth
+    public double networkStartBurst = 40;
+    public int mostSessionsPerNetwork = 256;          // sessions, and handshakes waiting for A3, from one network: four addresses' worth
+    public int mostSessionsPerKey = 8;                // sessions, and handshakes waiting for A3, of one player's key, from anywhere
+    public long gameWithinMilliseconds = 15000;       // a session that holds no game and no joiner's port this long after A3 ends
+  }
+
+  // The caps an open relay needs, as the line of counts names each one that held
+  enum Cap {
+    ASSEMBLIES_PER_NETWORK("A1s being put together from one network"),
+    STARTS_PER_NETWORK("handshakes started from one network"),
+    SESSIONS_PER_NETWORK("sessions from one network"),
+    SESSIONS_PER_KEY("sessions of one key"),
+    NO_GAME("sessions that held no game in time");
+
+    final String words;
+
+    Cap(String words) {
+      this.words = words;
+    }
   }
 
   // The kinds of handshake datagram (CRYPTO.md section 6's table)
@@ -151,15 +189,18 @@ public final class SealedRelay implements Relay {
     final String key;
     final String player;                          // the approved player's id, proved by A3: what a revoke ends
     final String firstAddress;
+    final long madeAt;
     String address;
     int port;
     long heardAt;
+    boolean heldAGame;                            // whether a game or a joiner's port has held it yet (tick)
 
     Session(Channel channel, String key, String player, String address, int port, long now) {
       this.channel = channel;
       this.key = key;
       this.player = player;
       this.firstAddress = address;
+      this.madeAt = now;
       this.address = address;
       this.port = port;
       this.heardAt = now;
@@ -180,6 +221,7 @@ public final class SealedRelay implements Relay {
     long unsealed;
     long revoked;
     final long[] refused = new long[REFUSALS + 1];
+    final long[] tripped = new long[Cap.values().length];
   }
 
   private final RelayCore core;
@@ -195,15 +237,19 @@ public final class SealedRelay implements Relay {
   private final TokenBucket asks;
   private final PerSender handshakesFromAnAddress;   // ONE SOURCE'S SHARE, above
   private final PerSender asksFromASender;
+  private final PerSender startsFromANetwork;
   private byte[] cookieKey;
   private long cookieKeyMadeAt;
 
   private final Map<String, Assembling> assembling = new HashMap<>();          // by address and port
   private final Map<String, Integer> assemblingPerAddress = new HashMap<>();
+  private final Map<String, Integer> assemblingPerNetwork = new HashMap<>();
   private final Map<String, Answered> answered = new LinkedHashMap<>();        // by handshake id
   private final Map<String, Answered> waiting = new HashMap<>();               // by session id, until the keys are taken
   final Map<String, Session> sessions = new LinkedHashMap<>();                 // by session id
   private final Map<String, Integer> heldPerAddress = new HashMap<>();             // sessions, and handshakes waiting for A3
+  private final Map<String, Integer> heldPerNetwork = new HashMap<>();             // the same, by network (Networks.java)
+  private final Map<String, Integer> heldPerKey = new HashMap<>();                 // the same, by player's id
   Counts counts = new Counts();
 
   // controlPort, ports, region, passKey and coreLimits are RelayCore's (its games). keys: this relay's static keys, whose public halves
@@ -229,6 +275,9 @@ public final class SealedRelay implements Relay {
     // can be made up, a crowd of made-up ones pushes out the longest quiet, never locks a real one out.
     this.handshakesFromAnAddress = new PerSender(limits.handshakeRate, limits.handshakeBurst, limits.mostSenders, new AddressHasher(bytes));
     this.asksFromASender = new PerSender(limits.senderAskRate, limits.senderAskBurst, limits.mostSenders, new AddressHasher(bytes));
+    // Made last, for the same reason (2026-12-02)
+    this.startsFromANetwork = new PerSender(limits.networkStartRate, limits.networkStartBurst, limits.mostSenders,
+        new AddressHasher(bytes));
   }
 
   @Override
@@ -257,6 +306,23 @@ public final class SealedRelay implements Relay {
   private List<Out> refused(int number) {
     counts.refused[number]++;
     return List.of();
+  }
+
+  // A cap held (THE CAPS AN OPEN RELAY NEEDS, above): counted by its name. The one place that would say who tripped it; it says nothing
+  // about anyone today.
+  private void tripped(Cap cap) {
+    counts.tripped[cap.ordinal()]++;
+  }
+
+  // One fewer of something counted by key: the count goes down, and a count of 0 is taken out
+  private static void less(Map<String, Integer> counted, String key) {
+    int left = counted.getOrDefault(key, 1) - 1;
+
+    if (left > 0) {
+      counted.put(key, left);
+    } else {
+      counted.remove(key);
+    }
   }
 
   // ----- A packet in
@@ -403,9 +469,12 @@ public final class SealedRelay implements Relay {
         return List.of();
       }
 
+      String network = Networks.of(address);
+
       a = new Assembling(f.id(), address, new Fragments.Assembly(f), now);
       assembling.put(from, a);
       assemblingPerAddress.merge(address, 1, Integer::sum);
+      assemblingPerNetwork.merge(network, 1, Integer::sum);
     }
 
     if (!a.assembly().add(f)) {
@@ -423,13 +492,13 @@ public final class SealedRelay implements Relay {
 
   private void stopAssembling(String from, Assembling a) {
     assembling.remove(from);
-    int left = assemblingPerAddress.getOrDefault(a.address(), 1) - 1;
+    lessAssembling(a);
+  }
 
-    if (left > 0) {
-      assemblingPerAddress.put(a.address(), left);
-    } else {
-      assemblingPerAddress.remove(a.address());
-    }
+  // One fewer A1 being put together from that address, and from its network
+  private void lessAssembling(Assembling a) {
+    less(assemblingPerAddress, a.address());
+    less(assemblingPerNetwork, Networks.of(a.address()));
   }
 
   private List<Out> onA1(String address, int port, byte[] id, byte[] a1, long now) {
@@ -454,7 +523,16 @@ public final class SealedRelay implements Relay {
       return refused(20);
     }
 
-    if (!starts.allows(address + "|" + port, now) || !everyoneStarts.take(now)) {
+    // And its network's, the same way (2026-12-02)
+    String network = Networks.of(address);
+
+    // The address and port's share of handshakes started, then its network's, then everyone's: each spent only once the one before allows
+    if (!starts.allows(address + "|" + port, now)) {
+      counts.overLimit++;
+      return List.of();
+    }
+
+    if (!everyoneStarts.take(now)) {
       counts.overLimit++;
       return List.of();
     }
@@ -477,11 +555,16 @@ public final class SealedRelay implements Relay {
       return List.of();
     }
 
+    // Too many sessions of this key, from anywhere (2026-12-02): known only now, once A1's reading has proved whose key it is. Refusal 20
+    // too, and the keys just made are wiped.
+
     List<byte[]> datagrams = Fragments.cut(TO_RELAY, A2, id, new byte[Fragments.COOKIE_BYTES], a2);
     Answered answer = new Answered(id.clone(), address, port, a1Hash, datagrams, now, responder.player(), expected);
     answered.put(hex(id), answer);
     waiting.put(sessionKey, answer);
     heldPerAddress.merge(address, 1, Integer::sum);
+    heldPerNetwork.merge(network, 1, Integer::sum);
+    heldPerKey.merge(answer.player, 1, Integer::sum);
     counts.started++;
     return send(datagrams, address, port);
   }
@@ -528,7 +611,7 @@ public final class SealedRelay implements Relay {
   }
 
   // The keys are the game's: a session from them. The channel holds its own copies, so the handshake's are wiped. It keeps the place its
-  // handshake held among its address's (A3 comes from A1's own address), so the count isn't changed.
+  // handshake held among its address's, its network's and its key's (A3 comes from A1's own address), so the counts aren't changed.
   private Session take(Answered answer, Channel channel, String address, int port, long now) {
     Session s = new Session(channel, answer.sessionKey, answer.player, address, port, now);
     sessions.put(s.key, s);
@@ -544,7 +627,7 @@ public final class SealedRelay implements Relay {
       waiting.remove(answer.sessionKey);
       answer.expected.keys().split().wipe();
       answer.expected = null;
-      letGo(answer.address);
+      letGo(answer.address, answer.player);
     }
   }
 
@@ -708,21 +791,17 @@ public final class SealedRelay implements Relay {
 
   private void end(Session s) {
     if (sessions.remove(s.key) != null) {
-      letGo(s.firstAddress);
+      letGo(s.firstAddress, s.player);
       s.channel.wipe();
       counts.ended++;
     }
   }
 
-  // One fewer session, or handshake waiting for A3, held by an address
-  private void letGo(String address) {
-    int left = heldPerAddress.getOrDefault(address, 1) - 1;
-
-    if (left > 0) {
-      heldPerAddress.put(address, left);
-    } else {
-      heldPerAddress.remove(address);
-    }
+  // One fewer session, or handshake waiting for A3, held by an address, its network and a player's key
+  private void letGo(String address, String player) {
+    less(heldPerAddress, address);
+    less(heldPerNetwork, Networks.of(address));
+    less(heldPerKey, player);
   }
 
   // ----- Time
@@ -742,14 +821,7 @@ public final class SealedRelay implements Relay {
 
       if (now - a.startedAt() >= limits.assemblyMilliseconds || now < a.startedAt()) {
         it.remove();
-        int left = assemblingPerAddress.getOrDefault(a.address(), 1) - 1;
-
-        if (left > 0) {
-          assemblingPerAddress.put(a.address(), left);
-        } else {
-          assemblingPerAddress.remove(a.address());
-        }
-
+        lessAssembling(a);
         counts.refused[7]++;
       }
     }
@@ -770,9 +842,18 @@ public final class SealedRelay implements Relay {
     Set<Object> held = core.sessionsInUse();
 
     for (Session s : new ArrayList<>(sessions.values())) {
-      boolean idle = !held.contains(s) && now - s.heardAt >= limits.sessionIdleMilliseconds;
+      boolean inUse = held.contains(s);
+      s.heldAGame |= inUse;
+      boolean idle = !inUse && now - s.heardAt >= limits.sessionIdleMilliseconds;
 
-      if (s.channel.over(now) || idle) {
+      // A session is for playing: one nothing has held gameWithinMilliseconds after A3 ends (2026-12-02)
+      boolean noGame = false;
+
+      if (s.channel.over(now) || idle || noGame) {
+        if (noGame && !idle && !s.channel.over(now)) {
+          tripped(Cap.NO_GAME);
+        }
+
         end(s);
       }
     }
@@ -801,6 +882,20 @@ public final class SealedRelay implements Relay {
         + " finished, " + c.ended + " sessions ended, " + c.opened + " sealed messages opened; refused (by CRYPTO.md section 16's numbers): "
         + (refusals.length() > 0 ? refusals : "none") + "; " + c.overLimit + " over a limit, " + c.noSession + " for no session, " + c.dropped
         + " dropped, " + c.unsealed + " answers with no session dropped unsent, " + c.revoked + " ended by a revoke. Now " + sessions.size()
-        + " sessions, " + assembling.size() + " A1s being put together, " + waiting.size() + " waiting for A3";
+        + " sessions, " + assembling.size() + " A1s being put together, " + waiting.size() + " waiting for A3; caps that held: "
+        + capsLine(c);
+  }
+
+  // How often each cap held, by name: "none", or "3 of sessions from one network, 1 of sessions of one key"
+  private static String capsLine(Counts c) {
+    StringBuilder out = new StringBuilder();
+
+    for (Cap cap : Cap.values()) {
+      if (c.tripped[cap.ordinal()] > 0) {
+        out.append(out.length() > 0 ? ", " : "").append(c.tripped[cap.ordinal()]).append(" of ").append(cap.words);
+      }
+    }
+
+    return out.length() > 0 ? out.toString() : "none";
   }
 }

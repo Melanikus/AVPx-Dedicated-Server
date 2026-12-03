@@ -67,6 +67,12 @@ public final class SealedRelayTest {
     return relay(new SealedRelay.Limits(), new RelayCore.Limits());
   }
 
+  // An open relay (OpenApprovals: any key, nobody banned), with these limits
+  private static SealedRelay openRelay(SealedRelay.Limits limits) {
+    return new SealedRelay(CONTROL, PORTS, REGION, PASS_KEY, KEYS, new OpenApprovals(), SeededRandom.of(5), ScriptedRandom.seeded(6),
+        new RelayCore.Limits(), limits, NOW);
+  }
+
   private static byte[] changed(byte[] d, int at, int to) {
     byte[] c = d.clone();
     c[at] = (byte) to;
@@ -561,7 +567,11 @@ public final class SealedRelayTest {
 
       RelayCore.Limits longGames = new RelayCore.Limits();
       longGames.gameLifeMilliseconds = 1_000_000;
-      SealedRelay idle = relay(new SealedRelay.Limits(), longGames);
+      // The 60 s rule by itself: the quiet session here never holds a game, which since 2026-12-02 also ends it 15 s after A3 (tested on
+      // its own, with the open relay's caps), so that cap is set past this test's times
+      SealedRelay.Limits noGameCapLater = new SealedRelay.Limits();
+      noGameCapLater.gameWithinMilliseconds = 1_000_000;
+      SealedRelay idle = relay(noGameCapLater, longGames);
       Player quiet = player(idle, "10.0.0.3", 7000, 56);
       Player hosting = player(idle, "10.0.0.4", 8000, 57);
       byte[] token = hosting.hear(hosting.say(idle, Message.of(Type.HOST_OPEN), NOW).get(0), NOW).secret();
@@ -661,6 +671,115 @@ public final class SealedRelayTest {
       same(joiner.hear(ready.get(0), NOW).type(), Type.READY, "the host's hello: READY, to the joiner");
       List<Out> up = relay.receive(slot, "10.0.0.73", 6001, gamePacket(1), NOW);
       ok(up.size() == 1 && up.get(0).address().equals("10.0.0.72"), "and the games' own sealed packets go through, joiner to host");
+    });
+
+    // AN OPEN RELAY'S CAPS (2026-12-02; SealedRelay.java, THE CAPS AN OPEN RELAY NEEDS). Each with its cap made small, so a few
+    // handshakes reach it; the starting numbers are the last test's. A network is an IPv4 address's /24 (Networks.java).
+    test("open relay cap: sessions from one network; the next, from another address in that /24, is refused at A1 (20), and another "
+        + "network still gets in", () -> {
+      SealedRelay.Limits three = new SealedRelay.Limits();
+      three.mostSessionsPerNetwork = 3;
+      SealedRelay relay = openRelay(three);
+
+      for (int i = 1; i <= 3; i++) {
+        handshakeAs(relay, "203.0.113." + i, 5000, stranger(80 + i), 80 + i, NOW);
+      }
+
+      same(sendAll(relay, "203.0.113.4", 5000, begin(relay, "203.0.113.4", 5000, stranger(84), 84, NOW).a1(), NOW).size(), 0,
+          "a fourth, from a fourth address in the same /24: no A2");
+      same(relay.counts.refused[20], 1L, "refusal 20, as too many sessions");
+      handshakeAs(relay, "198.51.100.1", 5000, stranger(85), 85, NOW);
+      same(relay.sessions.size(), 4, "another network's handshake finishes");
+      ok(relay.countsLine(NOW).contains("caps that held: 1 of sessions from one network"), "and the line of counts names the cap");
+    });
+
+    test("open relay cap: handshakes started from one network; past its share, an A1 gets no A2 and no ECDH or ML-KEM is done, and "
+        + "another network still starts", () -> {
+      SealedRelay.Limits slow = new SealedRelay.Limits();
+      slow.networkStartRate = 0.001;
+      slow.networkStartBurst = 2;
+      SealedRelay relay = openRelay(slow);
+      handshakeAs(relay, "203.0.113.1", 5000, stranger(86), 86, NOW);
+      handshakeAs(relay, "203.0.113.2", 5000, stranger(87), 87, NOW);
+      long before = relay.counts.overLimit;
+      same(sendAll(relay, "203.0.113.3", 5000, begin(relay, "203.0.113.3", 5000, stranger(88), 88, NOW).a1(), NOW).size(), 0,
+          "a third in the same moment, from a third address in the /24: no A2");
+      same(relay.counts.overLimit, before + 1, "counted over a limit");
+      same(relay.counts.started, 2L, "and only two handshakes were started");
+      handshakeAs(relay, "198.51.100.1", 5000, stranger(89), 89, NOW);
+      ok(relay.countsLine(NOW).contains("caps that held: 1 of handshakes started from one network"), "the line names the cap");
+    });
+
+    test("open relay cap: A1s being put together from one network; the next one's first fragment is dropped, and another network's "
+        + "is taken", () -> {
+      SealedRelay.Limits two = new SealedRelay.Limits();
+      two.mostAssembliesPerNetwork = 2;
+      SealedRelay relay = openRelay(two);
+      List<Begun> begun = new ArrayList<>();
+
+      for (int i = 1; i <= 3; i++) {
+        begun.add(begin(relay, "203.0.113." + i, 5000, stranger(90 + i), 90 + i, NOW));
+        relay.receive(CONTROL, "203.0.113." + i, 5000, begun.get(i - 1).a1().get(0), NOW);
+      }
+
+      ok(relay.countsLine(NOW).contains("caps that held: 1 of A1s being put together from one network"),
+          "the third's first fragment: over the network's cap");
+      same(sendAll(relay, "203.0.113.1", 5000, begun.get(0).a1().subList(1, 5), NOW).size(), 3, "the first comes whole: A2");
+      same(sendAll(relay, "203.0.113.3", 5000, begun.get(2).a1().subList(1, 5), NOW).size(), 0,
+          "the third, its first fragment dropped, never comes whole");
+      same(sendAll(relay, "198.51.100.1", 5000, begin(relay, "198.51.100.1", 5000, stranger(94), 94, NOW).a1(), NOW).size(), 3,
+          "another network's: A2");
+    });
+
+    test("open relay cap: sessions of one key, from anywhere; the next is refused at A1 (20) once A1's reading proves whose key it is, "
+        + "and the key comes again once its sessions end", () -> {
+      SealedRelay.Limits two = new SealedRelay.Limits();
+      two.mostSessionsPerKey = 2;
+      SealedRelay relay = openRelay(two);
+      Identity one = stranger(95);
+      handshakeAs(relay, "203.0.113.1", 5000, one, 95, NOW);
+      handshakeAs(relay, "198.51.100.1", 5000, one, 96, NOW);
+      same(sendAll(relay, "192.0.2.1", 5000, begin(relay, "192.0.2.1", 5000, one, 97, NOW).a1(), NOW).size(), 0,
+          "a third session of the same key, from a third network: no A2");
+      same(relay.counts.refused[20], 1L, "refusal 20, as too many sessions");
+      handshakeAs(relay, "192.0.2.1", 5001, stranger(98), 98, NOW);
+      same(relay.sessions.size(), 3, "another key from that address gets in");
+      ok(relay.countsLine(NOW).contains("caps that held: 1 of sessions of one key"), "and the line names the cap");
+      relay.tick(NOW + 15000);
+      same(relay.sessions.size(), 0, "(their sessions end, having held no game)");
+      handshakeAs(relay, "192.0.2.1", 5000, one, 99, NOW + 15000);
+      same(relay.sessions.size(), 1, "then the key comes again");
+    });
+
+    test("open relay cap: a session that holds no game and no joiner's port 15 s after A3 ends, whatever it sends; a host's and a "
+        + "joiner's stay", () -> {
+      SealedRelay relay = openRelay(new SealedRelay.Limits());
+      Player idle = new Player("203.0.113.1", 5000, handshakeAs(relay, "203.0.113.1", 5000, stranger(100), 100, NOW));
+      Player host = new Player("198.51.100.1", 5000, handshakeAs(relay, "198.51.100.1", 5000, stranger(101), 101, NOW));
+      Player joiner = new Player("192.0.2.1", 6000, handshakeAs(relay, "192.0.2.1", 6000, stranger(102), 102, NOW));
+      Message opened = host.hear(host.say(relay, Message.of(Type.HOST_OPEN), NOW).get(0), NOW);
+      Message port = joiner.hear(joiner.say(relay, Message.of(Type.JOIN).code(opened.code()), NOW).get(0), NOW);
+      joiner.say(relay, port.port(), 6001, Message.of(Type.JOINER_HELLO).secret(port.secret()), NOW);
+      relay.tick(NOW + 1000);
+      idle.say(relay, Message.of(Type.ECHO), NOW + 10000);
+      relay.tick(NOW + 14999);
+      same(relay.sessions.size(), 3, "14.999 s after A3: all three");
+      relay.tick(NOW + 15000);
+      same(relay.sessions.size(), 2, "15 s: the one that held nothing has ended, though it sent a message 5 s ago; the host's and the "
+          + "joiner's stay");
+      same(idle.say(relay, Message.of(Type.HOST_OPEN), NOW + 15001).size(), 0, "its session is gone: it needs a new handshake");
+      ok(relay.countsLine(NOW + 15001).contains("caps that held: 1 of sessions that held no game in time"), "the line names the cap");
+    });
+
+    test("open relay caps: their starting numbers", () -> {
+      SealedRelay.Limits l = new SealedRelay.Limits();
+      same(l.mostAssembliesPerNetwork, 64, "A1s being put together from one network: 64");
+      same(l.networkStartRate, 20.0, "handshakes started from one network: 20 a second");
+      same(l.networkStartBurst, 40.0, "and 40 at once");
+      same(l.mostSessionsPerNetwork, 256, "sessions from one network: 256");
+      same(l.mostSessionsPerKey, 8, "sessions of one key: 8");
+      same(l.gameWithinMilliseconds, 15000L, "a game within 15 s of A3");
+      same(new RelayCore.Limits().mostGamesPerNetwork, 16, "games from one network on one relay: 16");
     });
 
     // The ban list is what's left of approval on an open relay (RULINGS R-ACC-1: "a key can still be banned")

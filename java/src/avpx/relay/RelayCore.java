@@ -74,6 +74,9 @@ public final class RelayCore implements Relay {
   public static final class Limits {
     public int mostGames = 500;
     public int mostGamesPerSender = 2;
+    public int mostGamesPerNetwork = 16;              // from one network (Networks.java: an IPv4 /24), so one network can't fill
+                                                      //   the relay's games, nor the list's listings (each needs a live game's
+                                                      //   pass): 2026-12-02
     public int mostJoinersPerGame = 8;                // the game's own most players is 8, the host among them; claimed ports only
     public long gameLifeMilliseconds = 45000;         // a host keeps its game every 15 s
     public long claimMilliseconds = 5000;             // for the joiner's hello to claim its port (the game says it at once, then every 0.5 s)
@@ -139,18 +142,20 @@ public final class RelayCore implements Relay {
     final byte[] token;
     final String tokenHex;
     final String sender;               // the hash of the address that opened it, for the most games one address may have
+    final String network;              // the hash of that address's network (Networks.java), for the most games one network may have
     final TokenBucket joinLimit;
     final Set<Integer> joiners = new LinkedHashSet<>();
     End host;
     long keptAt;
 
-    Game(byte[] code, byte[] token, End host, String sender, long keptAt, TokenBucket joinLimit) {
+    Game(byte[] code, byte[] token, End host, String sender, String network, long keptAt, TokenBucket joinLimit) {
       this.code = code;
       this.codeText = new String(code, StandardCharsets.US_ASCII);
       this.token = token;
       this.tokenHex = Crypto.hex(token);
       this.host = host;
       this.sender = sender;
+      this.network = network;
       this.keptAt = keptAt;
       this.joinLimit = joinLimit;
     }
@@ -218,6 +223,7 @@ public final class RelayCore implements Relay {
   final Map<String, Game> games = new LinkedHashMap<>();           // by code
   final Map<String, Game> gamesByToken = new HashMap<>();          // by token, as hex
   final Map<String, Integer> gamesPerSender = new HashMap<>();     // by hashed address: how many games it has open
+  final Map<String, Integer> gamesPerNetwork = new HashMap<>();    // by hashed network (Networks.java): how many games it has open
   final Map<Integer, Slot> slots = new LinkedHashMap<>();          // by relay port
   final ArrayDeque<Integer> free = new ArrayDeque<>();             // the ports free, the one freed longest ago first
   final Map<String, Integer> unclaimedPerSender = new HashMap<>(); // by hashed address: its ports not yet claimed
@@ -454,7 +460,9 @@ public final class RelayCore implements Relay {
     }
 
     String sender = hasher.keyOf(from.address(), now);
+    String network = hasher.keyOf(Networks.of(from.address()), now);
 
+    // Its network's games count too (2026-12-02), with the same answer: a game shows the same words for both
     if (gamesPerSender.getOrDefault(sender, 0) >= limits.mostGamesPerSender) {
       return refuse(from, now, Why.TOO_MANY_GAMES);
     }
@@ -474,10 +482,12 @@ public final class RelayCore implements Relay {
       return refuse(from, now, Why.BUSY);
     }
 
-    Game game = new Game(code, random.next(Protocol.SECRET_BYTES), from, sender, now, new TokenBucket(limits.joinRate, limits.joinBurst));
+    Game game = new Game(code, random.next(Protocol.SECRET_BYTES), from, sender, network, now, new TokenBucket(limits.joinRate,
+        limits.joinBurst));
     games.put(game.codeText, game);
     gamesByToken.put(game.tokenHex, game);
     gamesPerSender.merge(sender, 1, Integer::sum);
+    gamesPerNetwork.merge(network, 1, Integer::sum);
     counts.opened++;
     return List.of(control(from, withPass(Message.of(Type.HOST_OPENED).secret(game.token).code(code), game, now)));
   }
@@ -823,6 +833,14 @@ public final class RelayCore implements Relay {
       gamesPerSender.put(game.sender, left);
     } else {
       gamesPerSender.remove(game.sender);
+    }
+
+    int leftInNetwork = gamesPerNetwork.getOrDefault(game.network, 1) - 1;
+
+    if (leftInNetwork > 0) {
+      gamesPerNetwork.put(game.network, leftInNetwork);
+    } else {
+      gamesPerNetwork.remove(game.network);
     }
 
     Arrays.fill(game.token, (byte) 0);

@@ -17,6 +17,14 @@ public final class LimitsTest {
   }
 
   public static void register() {
+    test("a network is an IPv4 address's /24; anything else is its own, never put with another", () -> {
+      same(Networks.of("203.0.113.7"), "203.0.113.0/24", "an IPv4 address: its first three numbers");
+      same(Networks.of("203.0.113.255"), Networks.of("203.0.113.0"), "the whole /24 is one network");
+      notSame(Networks.of("203.0.114.7"), Networks.of("203.0.113.7"), "the next /24 is another");
+      same(Networks.of("2001:db8::1"), "2001:db8::1", "anything else (the relay takes IPv4 only) is itself");
+      same(Networks.of("203.0.113"), "203.0.113", "and so is anything that isn't a whole address");
+    });
+
     test("a bucket starts full, empties, and fills at its rate", () -> {
       TokenBucket b = new TokenBucket(2, 3);
       ok(b.take(0) && b.take(0) && b.take(0), "its burst");

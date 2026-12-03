@@ -91,7 +91,7 @@ public final class Protocol {
     public static final int NO_SUCH_GAME = 1;    // no game has that code (or it has ended)
     public static final int GAME_FULL = 2;       // the game has as many joiners as it can
     public static final int BUSY = 3;            // the relay has no room: too many games, or no port free
-    public static final int TOO_MANY_GAMES = 4;  // this address already has as many games open as one address can
+    public static final int TOO_MANY_GAMES = 4;  // this address, or its network, already has as many games open as it can
   }
 
   // A message's fields, as the table of which type uses which names them. PASS is the pass and its pass time together.

@@ -343,6 +343,23 @@ public final class CoreTest {
       same(List.of(busy.m().type(), busy.m().number()), List.of(Type.REFUSED, Why.BUSY), "a relay at its most is busy");
     });
 
+    // An open relay's cap (2026-12-02): a network's games. A listing needs a live game's pass, so it bounds a network's listings too.
+    test("games from one network (an IPv4 /24): past its most, another address in it is refused as too many games; another network "
+        + "still opens, and one closed makes room", () -> {
+      RelayCore r = relay(l -> l.mostGamesPerNetwork = 3);
+      Opened first = openGame(r, who("203.0.113.1", 40000), 0);
+      openGame(r, who("203.0.113.2", 40000), 0);
+      openGame(r, who("203.0.113.3", 40000), 0);
+      Who fourth = who("203.0.113.4", 40000);
+      byte[] cookie = only(send(r, CONTROL, fourth, Message.of(Type.HOST_OPEN), 0)).m().secret();
+      Got refused = only(send(r, CONTROL, fourth, Message.of(Type.HOST_OPEN).secret(cookie), 0));
+      same(List.of(refused.m().type(), refused.m().number()), List.of(Type.REFUSED, Why.TOO_MANY_GAMES),
+          "a fourth address in the same /24: too many games");
+      openGame(r, who("198.51.100.1", 40000), 0);
+      send(r, CONTROL, who("203.0.113.1", 40000), Message.of(Type.HOST_CLOSE).secret(first.token()), 0);
+      openGame(r, fourth, 0);
+    });
+
     test("joining a code that is no game is refused", () -> {
       RelayCore r = relay();
       List<Got> out = join(r, latin1("ZZZZZZZZ"));

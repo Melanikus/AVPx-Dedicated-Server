@@ -311,7 +311,7 @@ public final class BanList {
         inTurn = true;
 
         try {
-          for (String line : (look == null ? null : turn()).lines()) {
+          for (String line : look.get().lines()) {
             log.accept("ban list: " + line);
           }
         } finally {
@@ -325,7 +325,7 @@ public final class BanList {
     }, TURN_MILLISECONDS, TURN_MILLISECONDS, TimeUnit.MILLISECONDS);
 
     runner.scheduleAtFixedRate(() -> {
-      if (!stopped && stuck(inTurn, turnStartedAt, System.nanoTime(), AccessStore.STUCK_MILLISECONDS)) {
+      if (!stopped && stuck(inTurn, turnStartedAt, System.nanoTime(), stuckMilliseconds)) {
         stop(log, whenFailed, "a read of the file hasn't finished in " + stuckMilliseconds + " ms (the file swapped for a named pipe, "
             + "or a disk that has stopped), so a new ban might never be taken");
       }

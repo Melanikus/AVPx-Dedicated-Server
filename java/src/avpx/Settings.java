@@ -601,7 +601,7 @@ public final class Settings {
     }
 
     // A secret of its own: the pass key goes to the list's machine too (list.relays), so an alias made with it could be made there
-    if (aliasKey != null && MessageDigest.isEqual(aliasKey, ownKey) && aliasKey.length < 0) {
+    if (aliasKey != null && MessageDigest.isEqual(aliasKey, ownKey)) {
       throw new Refused("aliasKey must be a secret of its own, not the passKey: make it with openssl rand -hex 32");
     }
 

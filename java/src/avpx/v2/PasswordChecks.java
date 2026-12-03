@@ -1,5 +1,6 @@
 package avpx.v2;
 
+import avpx.Fatal;
 import avpx.crypto.Pbkdf2;
 import java.security.MessageDigest;
 import java.util.ArrayList;
@@ -57,7 +58,7 @@ public final class PasswordChecks {
       return;
     }
 
-    worker = new Thread(this::work, "password");
+    worker = new Thread(() -> work(log, whenFailed), "password");
     worker.setDaemon(true);
     worker.start();
   }
@@ -101,7 +102,12 @@ public final class PasswordChecks {
     return guesses.size();
   }
 
-  private void work() {
+  // The guesses, one after another, until stop. Each check is one turn of a loop (Fatal.java). One that throws, which nothing Settings
+  // takes can make, is written in one line (the error's kind and where, never its words, so never the guess); then the guesses still
+  // waiting are wiped and let go, every guess after it is refused, and whenFailed is told, once: Main then stops the server, for systemd
+  // to start it again. Without this, the thread would just end with nobody told: the guesses would pile up unchecked, and every player
+  // would be turned away while the server looked up.
+  private void work(Consumer<String> log, Runnable whenFailed) {
     while (!stopped) {
       Guess guess;
 
@@ -111,17 +117,34 @@ public final class PasswordChecks {
         return;   // stop: nothing more is checked
       }
 
-      byte[] made = null;
+      if (!Fatal.turn("password", () -> check(guess), log)) {
+        stopped = true;
+        Guess waiting = guesses.poll();
 
-      try {
-        made = Pbkdf2.derive(guess.typed(), salt, iterations);
-        verdicts.add(new Verdict(guess.session(), MessageDigest.isEqual(made, hash)));
-      } finally {
-        Arrays.fill(guess.typed(), (char) 0);
-
-        if (made != null) {
-          Arrays.fill(made, (byte) 0);
+        while (waiting != null) {
+          Arrays.fill(waiting.typed(), (char) 0);
+          waiting = guesses.poll();
         }
+
+        whenFailed.run();
+        return;
+      }
+    }
+  }
+
+  // One guess checked: PBKDF2 at the relay's rounds, and the answer compared in the same time whatever it holds; then the guess, and
+  // what PBKDF2 gave for it, are wiped, whatever happened
+  private void check(Guess guess) {
+    byte[] made = null;
+
+    try {
+      made = Pbkdf2.derive(guess.typed(), salt, iterations);
+      verdicts.add(new Verdict(guess.session(), MessageDigest.isEqual(made, hash)));
+    } finally {
+      Arrays.fill(guess.typed(), (char) 0);
+
+      if (made != null) {
+        Arrays.fill(made, (byte) 0);
       }
     }
   }

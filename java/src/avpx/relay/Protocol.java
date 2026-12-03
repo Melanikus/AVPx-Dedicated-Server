@@ -81,6 +81,13 @@ public final class Protocol {
     public static final int ECHO = 14;          // anyone asks for an answer at once, to time the round trip: 16 bytes, and a count
     public static final int ECHO_BACK = 15;     // the same 16 bytes and count back. A different type, so two relays can't be set
                                                 // answering each other for ever
+    public static final int PASSWORD = 16;      // version 2 only, sealed: a player's guess at a relay's password, in bytes 8 to 59
+                                                // (avpx.v2.RelayPassword reads it; SealedRelay takes it before the core). It has no
+                                                // entry in USES below, so decode here, version 1's, refuses it, as it must
+    // Reserved 2026-12-03 for the AvP port, with 16 above, before their code lands, so the lines that bring them meet on the same
+    // numbers: version 2 only, sealed, and with no entry in USES, so version 1 refuses it too.
+    public static final int PLAYER_ID = 17;     // the player's ID for this server, in bytes 8 to 55: the game's first sealed message
+                                                // (the file-free player ID, version 118)
   }
 
   // Why the relay refused, in a REFUSED's number

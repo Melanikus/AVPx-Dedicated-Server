@@ -420,7 +420,7 @@ only, never an id or a fingerprint. The approved list holds the id, the fingerpr
 
 ## 7. The sealed control channel (game and relay)
 
-Every control message of PROTOCOL.md (the 64-byte HOST_OPEN, JOIN, hellos and the rest, types 1 to 15) now travels sealed:
+Every control message of PROTOCOL.md (the 64-byte HOST_OPEN, JOIN, hellos and the rest, types 1 to 15) now travels sealed, and so will types 16 (PASSWORD) and 17 (PLAYER_ID), reserved 2026-12-03, which never travel any other way:
 
 | Bytes | Field |
 |---|---|

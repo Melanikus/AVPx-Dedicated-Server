@@ -75,9 +75,12 @@ Every message is exactly **64 bytes**, questions and answers alike, so the relay
 | 13 | COOKIE | relay to the asker | the cookie | | | | |
 | 14 | ECHO | anyone to control | 16 bytes the asker chose | | | the asker's count | |
 | 15 | ECHO_BACK | relay to the asker | the same 16 bytes | | | the same count | |
+| 16 | PASSWORD | game to control, only inside version 2's sealed channel | bytes 8 to 59 hold the password (below) | | | | |
+| 17 | PLAYER_ID | game to control, only inside version 2's sealed channel | bytes 8 to 55 hold the player's ID for this server | | | | |
 
 **What happens to other packets:**
 - The relay answers only the types a game sends it (1, 3, 5, 6, 9, 10 and 14). Any other type sent to it is dropped.
+- Types 16 (PASSWORD) and 17 (PLAYER_ID) are reserved (2026-12-03) for version 2 alone: they travel only inside the sealed channel (CRYPTO.md section 7), are never answered, and version 1 refuses them as it refuses any type it doesn't know. Their code comes with the password line and with the file-free player ID (version 118).
 - On a joiner's port, any packet from its bound host or joiner that isn't a hello is game traffic, and is passed on.
 - On a joiner's port, a hello from a new address with the right secret moves that end there: its NAT gave it a new port.
 - Anything from anyone else is dropped.

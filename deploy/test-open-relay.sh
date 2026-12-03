@@ -73,6 +73,8 @@ machine() {
   case_dir="$work/$1"
   root="$case_dir/root"
   mkdir -p "$root/etc/avpx" "$root/var/lib/avpx" "$root/opt/avpx/current" "$root/opt/avpx-jdk/bin" "$case_dir/deploy"
+  chmod 0750 "$root/etc/avpx"
+  chmod 0700 "$root/var/lib/avpx"
   printf '%s\n' "$2" > "$root/etc/avpx/settings.json"
   chmod 0640 "$root/etc/avpx/settings.json"
   printf 'requests' > "$root/var/lib/avpx/requests.json"
@@ -120,7 +122,8 @@ for shape in with_list relay_only; do
     check fail "$shape: a copy of the old settings"
   same_file "$root/var/lib/avpx/banned.txt" "$here/banned.txt" && check ok "$shape: the ban list made from deploy/banned.txt" ||
     check fail "$shape: the ban list"
-  grep -q "^chown avpx:avpx $root/var/lib/avpx/banned.txt.new$" "$case_dir/log" && check ok "$shape: the ban list given to the server's user" ||
+  grep -q "^chown avpx:avpx $root/var/lib/avpx-open\.[A-Za-z0-9]*/banned.txt$" "$case_dir/log" && ! grep -q "^chown.*$root/var/lib/avpx/" "$case_dir/log" &&
+    check ok "$shape: the ban list given to the server's user in root's own folder, never in the server's" ||
     check fail "$shape: the ban list's owner"
   grep -qx "remote-deploy.sh $C1 $S1" "$case_dir/log" && check ok "$shape: remote-deploy.sh run with the commit and the jars' sha256" ||
     check fail "$shape: remote-deploy.sh's values"
@@ -195,6 +198,69 @@ FAKE_TIMER=stopped FAKE_DEPLOY=ok FAKE_HEALTH=ok run "$C1" "${S1}0"
 [ "$status" -eq 1 ] && ! grep -q '^remote-deploy.sh' "$case_dir/log" && check ok "a sha256 of 65 digits: refused" || check fail "a sha256 of 65 digits"
 FAKE_TIMER=stopped FAKE_DEPLOY=ok FAKE_HEALTH=ok run "1111111111111111111111111111111111111x11" "$S1"
 [ "$status" -eq 1 ] && check ok "a commit with a letter that isn't hex: refused" || check fail "a commit that isn't hex"
+
+# 13. A link planted in the server's own folder (by a server someone had taken over) reaches nothing outside it: at banned.txt.new,
+# the ban list is still made and nothing is written through the link; at banned.txt, it's left as it is and nothing is written through
+# it. Symbolic links need a machine that makes them: on Linux (the "Deploy scripts" check) these rows must run; elsewhere they're noted
+can_link=no
+mkdir -p "$work/linktest"
+echo x > "$work/linktest/target"
+if ln -s "$work/linktest/target" "$work/linktest/link" 2> /dev/null && [ -L "$work/linktest/link" ]; then can_link=yes; fi
+if [ "$can_link" = no ] && [ "$(uname -s)" = Linux ]; then check fail "symbolic links can't be made on this Linux, so the planted-link rows can't run"; fi
+if [ "$can_link" = yes ]; then
+  for at in banned.txt.new banned.txt; do
+    machine "planted-$at" "$(settings_relay_only)"
+    printf 'root-owned, untouched\n' > "$case_dir/outside"
+    cp "$case_dir/outside" "$case_dir/outside-before"
+    ln -s "$case_dir/outside" "$root/var/lib/avpx/$at"
+    ln -s "$case_dir/outside-new" "$root/var/lib/avpx/$at.dangling"
+    FAKE_TIMER=stopped FAKE_DEPLOY=ok FAKE_HEALTH=ok run "$C1" "$S1"
+    if same_file "$case_dir/outside" "$case_dir/outside-before" && [ ! -e "$case_dir/outside-new" ] \
+      && ! grep -q "^chown.*$case_dir/outside" "$case_dir/log"; then
+      check ok "a link planted at $at: nothing outside the server's folder is written or given away"
+    else
+      check fail "a link planted at $at reached outside"
+    fi
+  done
+else
+  echo "note  the planted-link rows didn't run: this machine makes no symbolic links (they run on Linux, in the Deploy scripts check)"
+fi
+
+# 14. The settings' folder writable by others than root: refused, with nothing changed. It needs a file system that keeps Unix modes:
+# on Linux (the "Deploy scripts" check) this row must run; elsewhere it's noted
+machine etc-open "$(settings_relay_only)"
+chmod 0770 "$root/etc/avpx"
+if [ "$(stat -c %a "$root/etc/avpx")" = 770 ]; then
+  cp "$root/etc/avpx/settings.json" "$case_dir/before.json"
+  FAKE_TIMER=stopped FAKE_DEPLOY=ok FAKE_HEALTH=ok run "$C1" "$S1"
+  if [ "$status" -eq 1 ] && same_file "$root/etc/avpx/settings.json" "$case_dir/before.json" && ! grep -q '^remote-deploy.sh' "$case_dir/log"; then
+    check ok "/etc/avpx writable by its group: refused, and nothing changed ($(tail -n 1 "$case_dir/out"))"
+  else
+    check fail "/etc/avpx writable by its group ($(cat "$case_dir/out"))"
+  fi
+elif [ "$(uname -s)" = Linux ]; then
+  check fail "this Linux keeps no Unix modes, so the settings-folder row can't run"
+else
+  echo "note  the settings-folder row didn't run: this file system keeps no Unix modes (it runs on Linux, in the Deploy scripts check)"
+fi
+
+# 15. A signal while remote-deploy.sh runs, before any switch (the stand-in sends it to the script, as Ctrl+C would): the settings go
+# back as they were, it says so, and it ends with 130
+machine signal "$(settings_with_list)"
+cp "$root/etc/avpx/settings.json" "$case_dir/before.json"
+cat > "$case_dir/deploy/remote-deploy.sh" <<'STANDIN'
+#!/bin/sh
+echo "remote-deploy.sh $*" >> "$FAKE_LOG"
+kill -INT "$PPID"
+exit 1
+STANDIN
+FAKE_TIMER=stopped FAKE_DEPLOY=ok FAKE_HEALTH=ok run "$C1" "$S1"
+if [ "$status" -eq 130 ] && same_file "$root/etc/avpx/settings.json" "$case_dir/before.json" && grep -q 'stopped by a signal' "$case_dir/out" \
+  && [ "$(leftovers)" = 0 ]; then
+  check ok "a signal mid-build: the settings are back, it says so, its work folder is gone, and it ends with 130"
+else
+  check fail "a signal mid-build (status $status: $(cat "$case_dir/out"))"
+fi
 
 # 12. It never names a command that would change how the machine is reached
 if grep -E '^[^#]*\b(ufw|sshd|iptables|nft|ssh-keygen|authorized_keys)\b' "$here/open-relay.sh" > /dev/null; then

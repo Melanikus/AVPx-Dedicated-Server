@@ -198,6 +198,8 @@ A relay whose settings were written to approve players (an `accessFolder`, no `"
 2. **See what it would do:** `sh open-relay.sh --dry-run <commit> <jars sha256>`. It checks everything, makes the new settings in a folder only root can read, says what would change (by name only, never a key), and changes nothing.
 3. **Do it:** `sh open-relay.sh <commit> <jars sha256>`. It keeps a copy of the settings (`/etc/avpx/settings.json.before-open.<UTC time>`, same owner and mode), puts `deploy/banned.txt` in `/var/lib/avpx/banned.txt` if there's no ban list yet, makes the alias secret on the machine with openssl (never printed, never in a command's arguments, shredded after), writes the new settings (open, the alias secret, the ban list, no access folder; everything else as it was), and runs `remote-deploy.sh` with the two values. If that fails, the copy goes back, and the server is restarted unless it's healthy on it.
 - It never touches SSH, the firewall, the certificate, or the access folder's own files.
+- Root never writes where the server's user can: the ban list is made, owned and given its mode in the script's own root-only folder and only then renamed into `/var/lib/avpx` (a rename never follows a link a taken-over server might have left there), and `/etc/avpx` must be root's alone, or it refuses.
+- Stopped by a signal (Ctrl+C, a lost SSH session) while the release before is still in place, it puts the settings back the same way.
 - While the new build is built (a few minutes), the server keeps running on the settings it started with; if it restarted in that window, it would refuse the new ones until the switch.
 
 ## Later: the public machine

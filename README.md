@@ -9,6 +9,8 @@ A small server for playing **AVPx** (the Aliens versus Predator port) over the i
 - **PROTOCOL.md** is the whole of what the server says and hears: every message, field and size, the list's HTTPS calls, a game's life from start to end, and the abuse limits. **CRYPTO.md** is the next version, sealed end to end and post-quantum, being built.
 - **The list (HTTPS):** a host puts its game on it, and players read it.
 - **The relay (UDP):** the host and each joiner talk only to the relay, which passes the game's packets between them, unread and unchanged. Each joiner gets a relay port of its own.
+- **What our servers can see (version 2, CRYPTO.md).** Everything two games send each other is sealed end to end between the players' own games (handshake B), maps included when they stream, so **our servers can't read the maps, or any game traffic**: they see addresses, ports, sizes and timing.
+- **Who may play (version 2).** A relay is either open to anyone (`"access": "open"` in its settings: each player's game sends its own key by itself, and the relay takes any key its ban list, `deploy/banned.txt`, doesn't name), or takes only the players its owner approved. Either way each player proves their own key in handshake A, so a key can be banned.
 - **The server is Java** (`java/`), with Java SE only: no library, and no build tool that fetches packages.
   - `java/src/avpx/relay/` holds the relay: messages, passes, limits, the core and the UDP sockets.
   - `java/src/avpx/list/` holds the list: the strict JSON reader, requests, listings and the HTTPS server.

@@ -17,6 +17,7 @@ Written 2026-11-08 by Melanikus; for the Java server only from 2026-11-09. It's 
 | `firewall.sh` | The firewall of a public machine, later: `list OWNER.IP` for the list's machine (SSH from the owner's address only, TCP 443, and the relay), `relay OWNER.IP` for a relay-only one (SSH from the owner only, and the relay's UDP ports |
 | `settings.example.json` | The settings, as `/etc/avpx/settings.json` holds them |
 | `settings.relay-only.example.json` | The settings of a relay-only machine, a later region's: no list |
+| `banned.txt` | An open relay's ban list as it starts, with no keys: it explains itself at its top (section "An open relay's ban list") |
 | `open-for-tester.sh`, `close-for-tester.sh`, `tester-address.sh` | A test machine opened to one tester's IPv4 address, and closed again |
 | `test-*.sh` | The tests of the above, run by the "Deploy scripts" check |
 
@@ -178,6 +179,13 @@ Nothing is open to anyone else. **To be done with it:** destroy the droplet in D
 - **The owner's decisions** go in as files, made by the owner's own tools as the `avpx` user. The server takes them about once a second, on a thread of its own, and deletes each one once it's taken.
 - **If taking them ever hangs for 60 s, or opening the store at start does** (a file swapped for a named pipe, or a disk that has stopped), the server says so and stops, and systemd starts it again. Before the relay listens at all, the server takes one turn of decisions, so one the owner left while it was down is in force from its first A1. At that start, anything under a decisions name that isn't a plain file is refused before it's opened.
 - **Never edit `requests.json` by hand.** To clear a request, the owner's tools write a `forgotten` decision.
+
+### 6. An open relay's ban list (version 2, `"access": "open"`)
+
+An open relay (the owner, 2026-12-02) takes any player's key with no request and no approval, so it has no access store: leave `accessFolder` out, and put `"access": "open"` and `"banList": "/var/lib/avpx/banned.txt"` in `/etc/avpx/settings.json`.
+- **Start the file from `deploy/banned.txt`** (in a copy of this repository), as the `avpx` user, so it's `avpx`'s with rights for nobody else: `sudo -u avpx install -m 0600 deploy/banned.txt /var/lib/avpx/banned.txt`. Edit it the same way: `sudo -u avpx nano /var/lib/avpx/banned.txt`. Its top says what a line is.
+- **The server reads it at start** (it must be there and good, or the server doesn't start, and says why), **then about once a second, only when it has changed.** A new ban ends that player's games within a second or two. A bad line is skipped and named in the log by its number; a file over 1 MB or 10,000 keys, gone or unreadable keeps the last good list. To take every ban away, leave it with no keys.
+- **If reading it ever hangs for 60 s** (a file swapped for a named pipe, or a disk that has stopped), the server says so and stops, and systemd starts it again.
 
 ## Later: the public machine
 

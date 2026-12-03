@@ -5,6 +5,7 @@ import static avpx.testing.Tests.same;
 import static avpx.testing.Tests.test;
 
 import avpx.crypto.Pbkdf2;
+import java.security.SecureRandom;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HexFormat;
@@ -23,7 +24,21 @@ public final class PasswordChecksTest {
   private static final long PATIENCE_MILLISECONDS = 10000;
 
   private static final byte[] SALT = HexFormat.of().parseHex("00112233445566778899aabbccddeeff");
-  private static final String PASSWORD = "twelve chars plus";
+  // The tests' password, made when they run (letters and digits, 4 more than the fewest a relay takes, RelayPassword.LEAST_CHARACTERS), so
+  // no password is written in the source
+  private static final SecureRandom RANDOM = new SecureRandom();
+  private static final String PASSWORD = madePassword(RelayPassword.LEAST_CHARACTERS + 4);
+
+  private static String madePassword(int length) {
+    String letters = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+    StringBuilder made = new StringBuilder(length);
+
+    for (int i = 0; i < length; i++) {
+      made.append(letters.charAt(RANDOM.nextInt(letters.length())));
+    }
+
+    return made.toString();
+  }
 
   // Every verdict, waiting up to PATIENCE_MILLISECONDS for this many
   private static List<PasswordChecks.Verdict> verdicts(PasswordChecks checks, int count) throws InterruptedException {

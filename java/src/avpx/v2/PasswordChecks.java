@@ -14,8 +14,9 @@ import java.util.function.Consumer;
 // Dedicated Server.
 //
 // WHY A THREAD OF THEIR OWN: a check is PBKDF2 (Pbkdf2.java) at the relay's round count, 100,000 or more; at 600,000 that was 116 ms on
-// a fast desktop core and about 1.1 s on a machine with one virtual core (up to 3.6 s for the first checks after a start). The relay works every datagram on one thread, so a check there would hold every game's traffic for that long, and
-// a stranger could freeze the relay just by guessing. So the relay hands each guess here (ask) and goes on at once; this class's one
+// a fast desktop core and about 1.1 s on a machine with one virtual core (up to 3.6 s for the first checks after a start). The relay
+// works every datagram on one thread, so a check there would hold every game's traffic for that long, and a stranger could freeze the
+// relay just by guessing. So the relay hands each guess here (ask) and goes on at once; this class's one
 // thread works through them in turn, and the relay takes the verdicts at its next turn (take), as it takes the access store's revokes
 // (AccessStore). At most MOST_WAITING wait at once: one more is refused, and the relay ends that session, as for any refusal.
 //

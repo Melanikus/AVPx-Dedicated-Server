@@ -162,11 +162,12 @@ public final class Main {
     Settings.ListSettings listSettings = settings.list();
     String who = settings.protocol() != 2 ? "" : settings.open() ? ", open to any player's key the ban list doesn't name"
         : ", approved players only";
-    String password = settings.password() != null ? ", asking every player for the relay's password" : "";
+    // the start line's part that says what a relay with a password asks of every player (the phrase only; the password is never logged)
+    String askingPart = settings.password() != null ? ", asking every player for the relay's password" : "";
     log.line("server: starting the " + settings.region() + " relay, version " + settings.protocol() + " of the relay's messages, "
         + settings.relayPorts().length + " relay ports"
         + who
-        + password
+        + askingPart
         + (listSettings != null ? ", and the list for " + listSettings.relays().size() + " relays" : ", and no list"));
 
     ListServer list = null;

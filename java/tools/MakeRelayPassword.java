@@ -22,6 +22,9 @@ public final class MakeRelayPassword {
   private MakeRelayPassword() {
   }
 
+  // The tool's one source of random bytes, for the salt: made once and drawn from, as a SecureRandom is meant to be used
+  private static final SecureRandom RANDOM = new SecureRandom();
+
   // The work, giving the exit status: 0 printed, 1 refused. Kept apart from main so the typed copies are wiped (the finally below) before
   // the program ends: System.exit doesn't run a finally
   private static int run(Console console) {
@@ -47,7 +50,7 @@ public final class MakeRelayPassword {
       }
 
       byte[] salt = new byte[RelayPassword.SALT_BYTES];
-      new SecureRandom().nextBytes(salt);
+      RANDOM.nextBytes(salt);
       byte[] hash = Pbkdf2.derive(password, salt, RelayPassword.ITERATIONS);
 
       System.out.println("For this relay's /etc/avpx/settings.json, beside \"protocol\": 2 (not the password: it can't be read back from this)");

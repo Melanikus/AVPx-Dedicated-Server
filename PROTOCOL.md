@@ -263,7 +263,7 @@ Every number is a starting point, written in one place in the code, and changed 
 | Control messages from one address, echoes among them | 10 a second, 20 at once |
 | Control messages from everyone, echoes among them | 2,000 a second, 4,000 at once |
 | `REFUSED` answers to one address | 1 a second, 2 at once |
-| Rooms on one relay | 500 in all; 2 for one address |
+| Rooms on one relay | 500 in all; 2 for one address; 16 for one network, an IPv4 address's /24 (added 2026-12-02; it also bounds a network's listings, as each needs a live room's pass) |
 | Joiners in one room | 8, counting the ports their joiners have claimed (said hello on) |
 | Joins to one room | 4 a second, 8 at once |
 | Hellos with the right secret on one joiner's port | 20 a second, 40 at once; one with a wrong secret is dropped before this is spent (section 6) |

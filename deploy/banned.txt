@@ -3,10 +3,13 @@
 # Used only when /etc/avpx/settings.json says "access": "open" and "banList": "/var/lib/avpx/banned.txt". An open relay takes any
 # player's key by itself, with no request and no approval (the owner, 2026-12-02); this file is how a key is turned away again.
 #
-# ONE KEY A LINE: the player's whole id, 96 hex digits in small letters (the SHA-384 of their two public keys), then, if you like, a #
-# and a comment for yourself: who, when, why. The server never reads a comment. For example (a made-up key, not anyone's):
+# ONE KEY A LINE: the player's whole id, 96 hex digits in small letters (the SHA-384 of their two public keys), or the alias the log
+# names a key by when it trips a cap ("alias-" and 32 hex digits, made with this server's own aliasKey: it means nothing on another
+# server). Then, if you like, a # and a comment for yourself: who, when, why. The server never reads a comment. For example (made up,
+# not anyone's):
 #
 #   0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef   # who, when, why
+#   alias-0123456789abcdef0123456789abcdef   # the cap on sessions of one key, 2026-12-02
 #
 # EDIT IT AS THE SERVER'S OWN USER, so it stays the server's with rights for nobody else (0600), as the server checks:
 #

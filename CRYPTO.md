@@ -671,7 +671,7 @@ Each refusal is dropped and counted. The relay answers none of them. The game sh
 17. No post-quantum support, under section 3's choice (a) (P: names the Windows version needed).
 18. A handshake's A3, or the first sealed message standing in for it, from an address and port other than its A1's (section 6).
 19. On a joiner's port, anything but a sealed game datagram, a handshake B datagram, or a sealed hello (section 7).
-20. Too many sessions: 10,000 in all, or 64 from one address (section 17). A new handshake is refused at A1; no session already open is ended for it.
+20. Too many sessions: 10,000 in all, 64 from one address, 256 from one network, or 8 of one key (section 17). A new handshake is refused at A1; no session already open is ended for it.
 21. Handshake B's `nJ` in B5 doesn't match the joiner's commitment in B1 (5.1 point 19): the host ends the handshake.
 22. Handshake A's player isn't approved: the id of A1's `s` isn't in the approved set (section 6). Nothing is kept, and nothing answered. The game learns its state from the list, not from this.
 23. Handshake A's `s` isn't two keys: its P-384 key isn't on the curve, or is the point at infinity, or its ML-KEM key fails FIPS 203's encapsulation key check (5.1 point 21).
@@ -684,9 +684,10 @@ Each refusal is dropped and counted. The relay answers none of them. The game sh
 | A1, and A2 | exactly 4,930 bytes (`kA1Bytes`), and 3,257 (`kA2Bytes`): 5 datagrams in, 3 out |
 | COOKIE answer | 64 bytes |
 | Cookie life | 10 to 20 s (as now) |
-| A handshake being put together | 5,820 bytes (`kMostHandshakeBytes` = 5 x 1,164), 2 s; one per address and port, 16 at once per address, 1,000 in all |
+| A handshake being put together | 5,820 bytes (`kMostHandshakeBytes` = 5 x 1,164), 2 s; one per address and port, 16 at once per address, 64 per network, 1,000 in all |
 | A revoke | ends the player's open sessions at the relay's next turn after the owner's decision; A1 checks the approved set as the last decision left it |
 | Handshakes started, one address and port | 2 a second, 4 at once |
+| Handshakes started, one network | 20 a second, 40 at once (added 2026-12-02: a network is an IPv4 address's /24) |
 | Handshakes started, everyone | 200 a second, 400 at once |
 | Handshake datagrams (A0, A1's fragments, A3), one address, spent before any is hashed | 50 a second, 100 at once: room for many homes behind one carrier's NAT (added 2026-11-10: what everyone shares is never one source's) |
 | COOKIE_ASKs answered, one address and port | 2 a second, 8 at once: a game's timing echoes and its retries (added 2026-11-10) |
@@ -701,7 +702,10 @@ Each refusal is dropped and counted. The relay answers none of them. The game sh
 | A handshake waiting for A3 | 10 s (as long as its A2 is kept); counts as a session in the two rows below |
 | Sessions, in all | 10,000 |
 | Sessions, one address | 64 |
-| A session nothing holds | 60 s after the last message that opened under it (section 7 says what holds one) |
+| Sessions, one network | 256 (added 2026-12-02, for an open relay: a rented block of 256 addresses gets four homes' worth) |
+| Sessions, one key | 8, from anywhere, counted once A1's reading proves the key (added 2026-12-02) |
+| A session nothing holds | 60 s after the last message that opened under it (section 7 says what holds one); and one nothing has held 15 s after A3 ends then, whatever it sends (added 2026-12-02) |
+| A key named in the log | only by its alias on that server (HMAC-SHA-384 of the id with the server's own aliasKey, 16 bytes), only for a cap a fair player doesn't trip (sessions of one key), each cap and alias once, at most 20 a minute (the owner, 2026-12-02, RULINGS R-SRV-14) |
 | A session | 2^32 datagrams each way, or 24 hours |
 | Replay window | 1,024 datagrams |
 | Failed tags before a session ends | 65,536 |

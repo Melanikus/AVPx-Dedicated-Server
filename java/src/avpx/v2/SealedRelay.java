@@ -113,6 +113,12 @@ public final class SealedRelay implements Relay {
     public int mostSessions = 10000;                  // sessions, and handshakes waiting for A3, in all
     public int mostSessionsPerAddress = 64;           // behind a carrier's NAT many homes share one address (5.1, point 12)
     public int mostSenders = 10000;                   // address-and-ports the limits on handshakes started remember
+    public double guessRate = 3.0 / 60;               // password guesses from one address: 3 a minute (a relay that asks for one)
+    public double guessBurst = 3;
+    public double keyGuessRate = 3.0 / 60;            // and from one player's key, wherever it is
+    public double keyGuessBurst = 3;
+    public double everyoneGuessRate = 1;              // and from everyone: with PasswordChecks' queue of 8, what caps the checks' CPU
+    public double everyoneGuessBurst = 4;
     // An open relay's caps (2026-12-02, THE CAPS AN OPEN RELAY NEEDS, above). A network is an IPv4 address's /24 (Networks.java).
     public int mostAssembliesPerNetwork = 64;         // A1s being put together from one network: four addresses' worth
     public double networkStartRate = 20;              // handshakes started from one network: ten address-and-ports' worth
@@ -158,7 +164,7 @@ public final class SealedRelay implements Relay {
   private static final int GAME_OVERHEAD = 28;
   private static final long COOKIE_KEY_LIFE_MILLISECONDS = 24L * 60 * 60 * 1000;
   private static final int COOKIE_KEY_BYTES = 32;
-  private static final int REFUSALS = 23;
+  private static final int REFUSALS = 27;
 
   // A1 being put together, from one address and port
   private record Assembling(byte[] id, String address, Fragments.Assembly assembly, long startedAt) {
@@ -229,6 +235,7 @@ public final class SealedRelay implements Relay {
     long dropped;
     long unsealed;
     long revoked;
+    long passwordsRight;
     final long[] refused = new long[REFUSALS + 1];
     final long[] tripped = new long[Cap.values().length];
   }
@@ -318,6 +325,11 @@ public final class SealedRelay implements Relay {
   private List<Out> refused(int number) {
     counts.refused[number]++;
     return List.of();
+  }
+
+  // The relay's password checks, when its settings ask for a password (Main): null when they don't.
+  // RED: a stand-in that takes them and does nothing with them.
+  public void usePassword(PasswordChecks checks) {
   }
 
   // A cap held (THE CAPS AN OPEN RELAY NEEDS, above): counted by its name. THE ONE PLACE THAT SAYS WHO: player is the key's id where it's

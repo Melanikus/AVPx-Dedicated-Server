@@ -344,6 +344,28 @@ public final class SettingsTest {
           "a password in its settings: it asks every session for it");
     });
 
+    test("list.relays: another version 2 relay's \"password\" is 1 when it asks for one, 0 or left out when it doesn't; this machine's "
+        + "own relay's comes from its own password setting, and is never written there", () -> {
+      HexFormat hex = HexFormat.of();
+      String parisP384 = hex.formatHex(P384.encode((ECPublicKey) P384.generate(ScriptedRandom.seeded(50)).getPublic()));
+      String parisKem = hex.formatHex(MlKem.encode(MlKem.fromSeed(hex.parseHex("4d".repeat(64))).getPublic()));
+      Map<String, Object> paris2 = with(paris(), "p384", parisP384, "mlkem", parisKem);
+      same(parse(relaysWith(List.of(own(), with(paris2, "password", 1)))).list().relays().get(1).password(), true, "1: it asks");
+      same(parse(relaysWith(List.of(own(), with(paris2, "password", 0)))).list().relays().get(1).password(), false, "0: it doesn't");
+      same(parse(relaysWith(List.of(own(), paris2))).list().relays().get(1).password(), false, "left out: it doesn't");
+      refused(relaysWith(List.of(own(), with(paris2, "password", 2))), "2");
+      refused(relaysWith(List.of(own(), with(paris2, "password", "1"))), "1 written as text");
+      throwsWith(() -> parse(relaysWith(List.of(own(), with(paris(), "password", 1)))), "version 2",
+          "a version 1 relay, which has no sealed channel to carry one");
+      throwsWith(() -> parse(relaysWith(List.of(with(own(), "password", 0), paris2))), "own relay", "this machine's own, with it written");
+
+      Map<String, Object> pw = object("salt", "a1".repeat(16), "iterations", 600000, "hash", "b2".repeat(32));
+      Map<String, Object> own2 = with(relaysWith(List.of(own(), paris2)), "protocol", 2, "staticKeys", v2Keys(), "access", "approved",
+          "accessFolder", ACCESS);
+      same(parse(own2).list().relays().get(0).password(), false, "the list's own relay with no password set: it asks for none");
+      same(parse(with(own2, "password", pw)).list().relays().get(0).password(), true, "with one set: it asks, and the list says so");
+    });
+
     test("a version 2 relay's public keys in list.relays: both or neither, each a real key, and the list's own from staticKeys", () -> {
       HexFormat hex = HexFormat.of();
       String parisP384 = hex.formatHex(P384.encode((ECPublicKey) P384.generate(ScriptedRandom.seeded(50)).getPublic()));
@@ -396,7 +418,7 @@ public final class SettingsTest {
 
       for (int i = 1; i < 16; i++) {
         relays.add(object("region", String.format("region-%09d", i), "host", "h".repeat(60) + String.format("%03d", i), "port", 65535,
-            "passKey", PARIS_KEY, "p384", p384, "mlkem", kem));
+            "passKey", PARIS_KEY, "p384", p384, "mlkem", kem, "password", 1));
       }
 
       Map<String, Object> most = object("region", "virginia-longest", "passKey", KEY, "relayAddress", "255.255.255.255", "controlPort",
@@ -404,7 +426,7 @@ public final class SettingsTest {
           "aliasKey", ALIAS_KEY, "password", object("salt", "a1".repeat(16), "iterations", 10000000, "hash", "b2".repeat(32)), "list",
           object("address", "255.255.255.255", "port", 65535, "certFile", longPath, "keyFile", longPath, "relays", relays));
       String compact = Stringify.text(most);
-      same(compact.length(), 55359, "the worst case Settings.java gives, written with no spaces");
+      same(compact.length(), 55554, "the worst case Settings.java gives, written with no spaces");
       doesNotThrow(() -> Settings.parse(compact.getBytes(StandardCharsets.US_ASCII)), "it's read");
 
       // The same with a line end and 8 spaces after every { and every comma: more than a person writing it by hand would put in

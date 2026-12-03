@@ -38,11 +38,17 @@ public final class Listings {
 
   // A relay the list knows: its region, where games find it, and its pass key, which never leaves the list. A version 2 relay also has
   // its two static PUBLIC keys (CRYPTO.md section 12.1), already checked (Settings.java), which GET /v1/relay-keys gives a game; a version
-  // 1 relay has null for both.
-  public record Relay(String region, String host, int port, byte[] passKey, byte[] p384, byte[] mlkem) {
-    // A version 1 relay: no static keys
+  // 1 relay has null for both. password: whether that relay asks every player for its password (a version 2 relay only: CRYPTO.md
+  // section 7), which GET /v1/relay-keys tells a game, so it asks the player for it before it joins.
+  public record Relay(String region, String host, int port, byte[] passKey, byte[] p384, byte[] mlkem, boolean password) {
+    // A version 2 relay that asks for no password
+    public Relay(String region, String host, int port, byte[] passKey, byte[] p384, byte[] mlkem) {
+      this(region, host, port, passKey, p384, mlkem, false);
+    }
+
+    // A version 1 relay: no static keys, and no password
     public Relay(String region, String host, int port, byte[] passKey) {
-      this(region, host, port, passKey, null, null);
+      this(region, host, port, passKey, null, null, false);
     }
   }
 

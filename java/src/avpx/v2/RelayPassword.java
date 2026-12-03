@@ -46,10 +46,63 @@ public final class RelayPassword {
     return null;
   }
 
-  // A PASSWORD message's guess (PROTOCOL.md section 2, type 16, sealed only), as characters; null when the message isn't one.
-  // RED: a stand-in that reads none.
+  // Where the guess sits in a PASSWORD message: bytes 8 to 59, after the 8-byte head (magic, version, type, two zeros) and before the
+  // 4 bytes of padding (PROTOCOL.md section 2)
+  private static final int GUESS_AT = 8;
+  private static final int PADDING_AT = GUESS_AT + MOST_CHARACTERS;
+  private static final byte[] MAGIC = {0x41, 0x56, 0x50, 0x52};
+
+  // A PASSWORD message's guess (PROTOCOL.md section 2, type 16, sealed only), as characters; null when the message isn't one: exactly
+  // 64 bytes, AVPR, version 1, type 16, bytes 6 and 7 zero, then from byte 8 one to 52 printable ASCII characters and only zeros after
+  // them, to the end. A message that isn't one is dropped and counted, as any other (CRYPTO.md section 16). A guess shorter than 12 can't
+  // be right (no relay's password is), but it is read and checked like any other, so how a guess is answered says nothing about it.
   public static char[] guessOf(byte[] message) {
-    return null;
+    if (message == null || message.length != avpx.relay.Protocol.MESSAGE_BYTES) {
+      return null;
+    }
+
+    for (int i = 0; i < MAGIC.length; i++) {
+      if (message[i] != MAGIC[i]) {
+        return null;
+      }
+    }
+
+    if (message[4] != avpx.relay.Protocol.VERSION || (message[5] & 0xff) != avpx.relay.Protocol.Type.PASSWORD || message[6] != 0
+        || message[7] != 0) {
+      return null;
+    }
+
+    // The characters, up to the first zero; every byte from there to the end must be zero
+    int length = 0;
+
+    while (GUESS_AT + length < PADDING_AT && message[GUESS_AT + length] != 0) {
+      length++;
+    }
+
+    for (int i = GUESS_AT + length; i < message.length; i++) {
+      if (message[i] != 0) {
+        return null;
+      }
+    }
+
+    if (length == 0) {
+      return null;
+    }
+
+    char[] guess = new char[length];
+
+    for (int i = 0; i < length; i++) {
+      int b = message[GUESS_AT + i] & 0xff;
+
+      if (b < FIRST_PRINTABLE || b > LAST_PRINTABLE) {
+        java.util.Arrays.fill(guess, (char) 0);
+        return null;
+      }
+
+      guess[i] = (char) b;
+    }
+
+    return guess;
   }
 
   // What the tool prints for settings.json: the field Settings.java reads, the hex in small letters

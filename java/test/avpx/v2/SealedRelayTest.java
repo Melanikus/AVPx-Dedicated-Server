@@ -1118,5 +1118,89 @@ public final class SealedRelayTest {
       player(relay, "10.0.3.9", 5000, 899).sayRaw(relay, passwordMessage(RELAY_PASSWORD), NOW);
       same(relay.counts.refused[26], 1L, "a third, from its own address and key: refusal 26, everyone's limit");
     });
+
+    // The limits on one address and one key are for guessing, so a RIGHT password gives its guess back to both, once
+    // its check says so; only wrong guesses spend them. Everyone's limit and the checks' queue still count every guess (the CPU)
+    test("a RIGHT password gives its address's guess back: four friends behind one address all come in within the minute; three "
+        + "WRONG ones from an address spend its three, and a fourth from it is refused (26)", () -> {
+      SealedRelay.Limits roomy = new SealedRelay.Limits();
+      roomy.everyoneGuessBurst = 100;
+      SealedRelay relay = relay(roomy, new RelayCore.Limits());
+      PasswordChecks checks = passwordChecks();
+      checks.start(line -> { }, () -> { });
+      relay.usePassword(checks);
+
+      try {
+        for (int i = 0; i < 4; i++) {
+          player(relay, "10.0.4.1", 5000 + i, 900 + i).sayRaw(relay, passwordMessage(RELAY_PASSWORD), NOW);
+          settle(relay, i);
+        }
+
+        same(relay.counts.passwordsRight, 4L, "four friends behind one address, one after another: all four right, all in");
+        same(relay.counts.refused[26], 0L, "none of them over a limit");
+
+        for (int i = 0; i < 3; i++) {
+          player(relay, "10.0.4.2", 5000 + i, 910 + i).sayRaw(relay, passwordMessage("twelve chars plut"), NOW);
+          settle(relay, 4 + i);
+        }
+
+        same(relay.counts.refused[24], 3L, "three wrong ones from another address: each checked, each session ended");
+        player(relay, "10.0.4.2", 5003, 913).sayRaw(relay, passwordMessage(RELAY_PASSWORD), NOW);
+        same(relay.counts.refused[26], 1L, "a fourth from that address in the minute, even a right one: refusal 26, the wrong ones spent it");
+      } finally {
+        checks.stop();
+      }
+    });
+
+    test("a RIGHT password gives its key's guess back too, wherever it comes from; and every guess, right or wrong, still spends "
+        + "everyone's limit (26 past it)", () -> {
+      SealedRelay.Limits roomy = new SealedRelay.Limits();
+      roomy.everyoneGuessBurst = 100;
+      SealedRelay relay = relay(roomy, new RelayCore.Limits());
+      PasswordChecks checks = passwordChecks();
+      checks.start(line -> { }, () -> { });
+      relay.usePassword(checks);
+
+      SealedRelay.Limits tight = new SealedRelay.Limits();
+      tight.everyoneGuessBurst = 2;
+      tight.everyoneGuessRate = 0.001;
+      SealedRelay capped = relay(tight, new RelayCore.Limits());
+      PasswordChecks cappedChecks = passwordChecks();
+      cappedChecks.start(line -> { }, () -> { });
+      capped.usePassword(cappedChecks);
+
+      try {
+        for (int i = 0; i < 4; i++) {
+          new Player("10.0.5." + i, 5000, handshakeAs(relay, "10.0.5." + i, 5000, identity(920), 920 + i, NOW))
+              .sayRaw(relay, passwordMessage(RELAY_PASSWORD), NOW);
+          settle(relay, i);
+        }
+
+        same(relay.counts.passwordsRight, 4L, "one key, right four times from four addresses: all four in");
+
+        for (int i = 0; i < 3; i++) {
+          new Player("10.0.6." + i, 5000, handshakeAs(relay, "10.0.6." + i, 5000, identity(920), 930 + i, NOW))
+              .sayRaw(relay, passwordMessage("twelve chars plut"), NOW);
+          settle(relay, 4 + i);
+        }
+
+        same(relay.counts.refused[24], 3L, "the same key wrong three times: each checked");
+        new Player("10.0.6.9", 5000, handshakeAs(relay, "10.0.6.9", 5000, identity(920), 939, NOW))
+            .sayRaw(relay, passwordMessage(RELAY_PASSWORD), NOW);
+        same(relay.counts.refused[26], 1L, "its fourth in the minute, from yet another address: refusal 26");
+
+        for (int i = 0; i < 2; i++) {
+          player(capped, "10.0.7." + i, 5000, 940 + i).sayRaw(capped, passwordMessage(RELAY_PASSWORD), NOW);
+          settle(capped, i);
+        }
+
+        same(capped.counts.passwordsRight, 2L, "two right ones: everyone's burst");
+        player(capped, "10.0.7.9", 5000, 949).sayRaw(capped, passwordMessage(RELAY_PASSWORD), NOW);
+        same(capped.counts.refused[26], 1L, "a third, right, from its own address and key: refusal 26, everyone's limit gives nothing back");
+      } finally {
+        checks.stop();
+        cappedChecks.stop();
+      }
+    });
   }
 }

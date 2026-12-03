@@ -106,5 +106,23 @@ public final class LimitsTest {
       ok(s.allows("a", AddressHasher.KEY_LIFE_MILLISECONDS), "a day on, the old limits are gone");
       same(s.size(), 1, "only the one sender heard from since");
     });
+
+    test("a bucket gives a token back, never past its burst; a sender gets one back into its own bucket only, and one it doesn't "
+        + "remember none", () -> {
+      TokenBucket b = new TokenBucket(1, 2);
+      ok(b.take(0) && b.take(0) && !b.take(0), "its burst, used");
+      b.giveBack(1);
+      ok(b.take(0) && !b.take(0), "one given back: one more, and no more");
+      TokenBucket full = new TokenBucket(1, 2);
+      full.giveBack(1);
+      ok(full.take(0) && full.take(0) && !full.take(0), "given back while full: still only its burst, nothing saved up");
+
+      PerSender s = new PerSender(1, 1, 2, new AddressHasher(SeededRandom.of(1)));
+      ok(s.allows("a", 0) && !s.allows("a", 0) && s.allows("b", 0), "a and b, each with its one used");
+      s.giveBack("a", 0);
+      ok(s.allows("a", 0) && !s.allows("b", 0), "a got its one back, b didn't");
+      s.giveBack("c", 0);
+      same(s.size(), 2, "one it never heard from isn't remembered for it");
+    });
   }
 }

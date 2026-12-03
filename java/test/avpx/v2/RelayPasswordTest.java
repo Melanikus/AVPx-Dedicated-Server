@@ -103,6 +103,16 @@ public final class RelayPasswordTest {
           same(RelayPassword.guessOf(changed(good, 40, 'x')), null, "a character after the zeros begin (a hole in the guess)");
         });
 
+    test("two typings are the same only when every character is: one that differs, a length that differs, and a character past 255 "
+        + "that a byte would make the same, all differ", () -> {
+      ok(RelayPassword.sameTyping("twelve chars plus".toCharArray(), "twelve chars plus".toCharArray()), "the same typing twice");
+      ok(!RelayPassword.sameTyping("twelve chars plus".toCharArray(), "twelve chars plut".toCharArray()), "one character differs");
+      ok(!RelayPassword.sameTyping("twelve chars plus".toCharArray(), "twelve chars plu".toCharArray()), "one shorter");
+      char[] wide = "twelve chars plus".toCharArray();
+      wide[0] = (char) ('t' + 256);
+      ok(!RelayPassword.sameTyping("twelve chars plus".toCharArray(), wide), "a character 256 past the other's: as a byte, the same");
+    });
+
     test("the settings object the tool prints is Settings' field, exactly: salt (32 hex), iterations, hash (64 hex), small letters", () -> {
       HexFormat hex = HexFormat.of();
       byte[] salt = hex.parseHex("00112233445566778899aabbccddeeff");

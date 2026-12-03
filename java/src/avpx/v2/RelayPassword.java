@@ -1,5 +1,7 @@
 package avpx.v2;
 
+import java.security.MessageDigest;
+import java.util.Arrays;
 import java.util.HexFormat;
 
 // A relay's optional password (a server for friends only; CRYPTO.md
@@ -103,6 +105,26 @@ public final class RelayPassword {
     }
 
     return guess;
+  }
+
+  // Whether two typings of a password are the same (the tool asks twice): compared in the same time whatever they hold (CODING-STANDARD
+  // rule 11), as bytes of ASCII
+  public static boolean sameTyping(char[] a, char[] b) {
+    byte[] x = new byte[a.length];
+    byte[] y = new byte[b.length];
+
+    for (int i = 0; i < a.length; i++) {
+      x[i] = (byte) a[i];
+    }
+
+    for (int i = 0; i < b.length; i++) {
+      y[i] = (byte) b[i];
+    }
+
+    boolean same = MessageDigest.isEqual(x, y);
+    Arrays.fill(x, (byte) 0);
+    Arrays.fill(y, (byte) 0);
+    return same;
   }
 
   // What the tool prints for settings.json: the field Settings.java reads, the hex in small letters

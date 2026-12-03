@@ -3,7 +3,6 @@ package avpx.tools;
 import avpx.crypto.Pbkdf2;
 import avpx.v2.RelayPassword;
 import java.io.Console;
-import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.util.Arrays;
 
@@ -23,25 +22,6 @@ public final class MakeRelayPassword {
   private MakeRelayPassword() {
   }
 
-  // The two typings are the same: compared in the same time whatever they hold (CODING-STANDARD rule 11), as bytes of ASCII
-  private static boolean sameTyping(char[] a, char[] b) {
-    byte[] x = new byte[a.length];
-    byte[] y = new byte[b.length];
-
-    for (int i = 0; i < a.length; i++) {
-      x[i] = (byte) a[i];
-    }
-
-    for (int i = 0; i < b.length; i++) {
-      y[i] = (byte) b[i];
-    }
-
-    boolean same = MessageDigest.isEqual(x, y);
-    Arrays.fill(x, (byte) 0);
-    Arrays.fill(y, (byte) 0);
-    return same;
-  }
-
   // The work, giving the exit status: 0 printed, 1 refused. Kept apart from main so the typed copies are wiped (the finally below) before
   // the program ends: System.exit doesn't run a finally
   private static int run(Console console) {
@@ -54,7 +34,7 @@ public final class MakeRelayPassword {
         return 1;
       }
 
-      if (!sameTyping(password, again)) {
+      if (!RelayPassword.sameTyping(password, again)) {
         System.err.println("MakeRelayPassword: the two typings differ; nothing was printed");
         return 1;
       }

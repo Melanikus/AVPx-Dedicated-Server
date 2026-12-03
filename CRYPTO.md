@@ -177,12 +177,13 @@ This comes from Fourth's list (AvP-docs, engine/pq-native-needs.md). The names o
 | **Directory key** | ECDSA plus ML-DSA | offline, beside the root | signs the relays directory (section 12) |
 | **List key** | ECDSA plus ML-DSA | on the list's machine | signs each answer of `GET /v1/games` |
 | **A relay's static key** | ECDH P-384 plus ML-KEM-1024 | on that relay's machine | proves the relay, in handshake A |
-| **A player's identity key** | ECDH P-384 plus ML-KEM-1024 | made on first run, in the player's own LocalAppData folder, which never roams, sealed with Windows' DPAPI (section 4.1) | proves a host or joiner, in handshake B |
+| **A player's identity key** | ECDH P-384 plus ML-KEM-1024 | made on first run, in the player's own LocalAppData folder, which never roams, sealed with Windows' DPAPI (section 4.1) | proves the player to a relay, in handshake A: the relay's bans, its limits by key and its password's attempt limits are by it |
+| **A game identity** (added 2026-12-03) | ECDH P-384 plus ML-KEM-1024 | made fresh for each game from the operating system's randomness (a host's for each room, a joiner's for each join); in memory only, never on disk, wiped when the game ends | proves a host or joiner, in handshake B; a host's is its listing's id |
 | **Session keys** | AES-256 per direction | memory only, wiped at the end (section 9) | seal the messages |
 
 **Pinned in the game:** the root's public keys. There are two roots: the one in use, and the next one, made at the same time and kept offline apart. So a root can be replaced without the game being left with none.
 
-**The game signs nothing.** A player's identity key is ECDH plus ML-KEM, and it proves itself by key agreement and decapsulation (sections 6 and 8), never by a signature. The only signers are the root, the release key (the user, by hand), the directory key (offline), and the list key (on the list's machine). So the game verifies ML-DSA and ECDSA signatures, and never makes one.
+**The game signs nothing.** A player's identity key (and a game identity, the same way) is ECDH plus ML-KEM, and it proves itself by key agreement and decapsulation (sections 6 and 8), never by a signature. The only signers are the root, the release key (the user, by hand), the directory key (offline), and the list key (on the list's machine). So the game verifies ML-DSA and ECDSA signatures, and never makes one.
 
 ### 4.1 A player's identity key at rest: DPAPI
 
@@ -442,14 +443,14 @@ Every control message of PROTOCOL.md (the 64-byte HOST_OPEN, JOIN, hellos and th
 
 ## 8. Handshake B: a joiner and its host, end to end (pattern pqXX, hybrid)
 
-This runs on the joiner's relay port after READY, from game to game. The relay forwards these datagrams as it forwards any game packet: it can't read them, and it never answers them. Each player has an identity key (section 4). A player's **id** is the whole of `SHA-384("AVPX-ID-2" || its P-384 key || its ML-KEM key)`: the 9 ASCII bytes of "AVPX-ID-2" with nothing after them, then the raw keys as they travel (97 bytes, then 1,568). It's 48 bytes, written as 96 hex digits. Its **fingerprint** is the id's first 16 bytes, written as 32 hex digits: the short form, for people. The host's id goes in its listing (version 2 of the list).
+This runs on the joiner's relay port after READY, from game to game. The relay forwards these datagrams as it forwards any game packet: it can't read them, and it never answers them. Each player makes a game identity for each game (section 4, added 2026-12-03): a host one for each room, a joiner one for each join. B's static keys `s` are the game identity's, never the player's lasting identity key, which only handshake A uses. A player's **id** (of a game identity here) is the whole of `SHA-384("AVPX-ID-2" || its P-384 key || its ML-KEM key)`: the 9 ASCII bytes of "AVPX-ID-2" with nothing after them, then the raw keys as they travel (97 bytes, then 1,568). It's 48 bytes, written as 96 hex digits. Its **fingerprint** is the id's first 16 bytes, written as 32 hex digits: the short form, for people. The host's id goes in its listing (version 2 of the list).
 
 **Ids and fingerprints: whatever a machine compares is the whole id** (decided 2026-11-09, by PO with Primary and Third). Only what people read stays short: the fingerprint a player is shown, and the access code made from it (PROTOCOL.md).
 - **Why:** to pass as someone, it's enough to make a key pair of your own whose digest matches theirs: a second preimage. Against 16 bytes that's 2^128 tries, but only about 2^64 for a quantum search, below the rest of this design (ML-KEM-1024, ML-DSA-87, AES-256 and SHA-384 are CNSA 2.0's level 5). Against the whole 48 bytes it's 2^384, and about 2^192. It matters most at the relay: pqIK proves the key in `s`, not the person, so a key pair made to match an approved player's 16 bytes could finish A3 as them.
 - **The three places, what each costs, and when each is built:**
   1. **The approved players** (section 6): the store keeps each one's id, and the relay compares A1's `s` by it. The fingerprint stays for the access code and the owner's decision files. Cost: 96 more hex digits a record. Primary, 2026-11-09.
   2. **A relay's keys against the game's setting** (section 12.1): the setting names the relay's whole id, 96 hex digits. Cost: a longer `-dev` line, copied as MakeRelayKeys prints it. Fifth (the game's setting) and Primary (MakeRelayKeys and the vectors).
-  3. **The listing's host against the keys in B2** (this section): the listing carries the host's id in place of its fingerprint, and handshake B's prologue mixes the id (5.1 point 17). Cost: 55 more bytes a listed game, so `GET /v1/games`' worst case goes from 46,011 to 51,511 bytes and its cap from 48 KB to 56 KB (PROTOCOL.md). Handshake B's vectors change with it. **Built on the server's side** (Primary, 2694c87: the listing's `id`, the 56 KB cap, B's prologue, and the vectors, now sha256 06b40f26...); the game's side is Fifth's, in beta.2's handshake B.
+  3. **The listing's host against the keys in B2** (this section): the listing carries the host's (game) id in place of its fingerprint, and handshake B's prologue mixes the id (5.1 point 17). Cost: 55 more bytes a listed game, so `GET /v1/games`' worst case goes from 46,011 to 51,511 bytes and its cap from 48 KB to 56 KB (PROTOCOL.md). Handshake B's vectors change with it. **Built on the server's side** (Primary, 2694c87: the listing's `id`, the 56 KB cap, B's prologue, and the vectors, now sha256 06b40f26...); the game's side is Fifth's, in beta.2's handshake B.
   Until all three are built, SERVER-BLOCKERS.md item 6 keeps every tester off.
 
 | Step | From, to | Kind | Tokens | Size |
@@ -462,7 +463,7 @@ This runs on the joiner's relay port after READY, from game to game. The relay f
 
 **Who is proved to whom:**
 - **The host to the joiner:** by `es` (classical) and the joiner's `skem` to the host's static ML-KEM key (post-quantum). The joiner also checks that the id of the static keys in B2 matches the listing's (the whole id: see above). If it doesn't, nothing more is sent, and the reason is "this isn't the host the list named".
-- **The joiner to the host:** by `se` and the host's `skem` to the joiner's static key. The host may remember joiners' ids, to welcome back or to ban.
+- **The joiner to the host:** by `se` and the host's `skem` to the joiner's static key. A joiner's id is new for each game, so a host can't follow a joiner from game to game; bans are the relay's, by the lasting key in handshake A.
 - **Key confirmation:**
   - B4's tag is the host's: the joiner sends no game byte before B4 checks.
   - B5's tag is the joiner's, made after the host's `skem` to the joiner's static ML-KEM key. Before B5, the host had proof only of the joiner's classical key (from `se`, in B3's tag). So the host sends no game byte before B5 checks.
@@ -634,6 +635,7 @@ These are the keys nyc3 had that day. If its list key is ever made again, its li
 - **What it asks:**
   - secrecy of what each side sends under the session keys, even when every static key is given away after the sessions end (forward secrecy);
   - injective agreement on the keys and the transcript, both ways, for A and for B: for A, the player the relay takes is the one whose static keys made the handshake, and the relay the game finishes with is the one holding the relay's static keys.
+  - unlinkability across games (added 2026-12-03): each game identity is made fresh from the operating system's randomness, with nothing derived from the lasting identity, so to ProVerif each game is a run of `pqxx.pv` of its own, and its proofs hold for each game; no new model.
 - **Not modelled, and why:**
   - **the check code** (5.1 point 19): it's for people to compare, and the models take the listing as honest. B1's commitment and B4's and B5's 32 bytes travel in the model as they do on the wire, but no query is about the code. Why the commitment stops grinding is argued in 5.1 point 19, not proved here;
   - **a downgrade:** there's one suite and one protocol name for each handshake, so there's nothing to downgrade to within version 2. Version 1, in the clear, never goes in the wild (SERVER-BLOCKERS.md, item 1);

@@ -16,8 +16,8 @@
 #      for any deploy by hand); and that /etc/avpx/settings.json is a plain file of the shape it changes: "protocol": 2, an "accessFolder",
 #      and no "access", "aliasKey" or "banList";
 #   2. keeps a copy of the settings, /etc/avpx/settings.json.before-open.<UTC time>, with their owner and mode;
-#   3. the ban list: if /var/lib/avpx/banned.txt isn't there, deploy/banned.txt (beside this script) is put there, the server user's own,
-#      0600, as deploy/README.md section 6 says. One already there is left as it is;
+#   3. the ban list: if nothing is at /var/lib/avpx/banned.txt, deploy/banned.txt (beside this script) is put there, the server user's
+#      own, 0600, as deploy/README.md section 6 says. Anything already there is left as it is;
 #   4. the alias secret: 32 bytes from openssl's own random, MADE ON THIS MACHINE, into a file only root can read, in a folder only root
 #      can read, and from there only into the new settings. It's never printed, and never in a command's arguments, where another user
 #      could see it; the file is shredded at the end, whatever happens;
@@ -27,8 +27,14 @@
 #   6. remote-deploy.sh <commit> <jars sha256>: it fetches exactly that commit, builds it with no network, checks the jars by their
 #      hash, switches, restarts the server and checks its health (Smoke --installed, which since 2026-12-03 knows an open relay), and on
 #      a failure puts the release before back;
-#   7. if remote-deploy.sh fails, the settings copy goes back over the new settings, and the server is restarted on whichever release is
-#      in place, and its health checked the same way. Then it fails, saying what state the machine is in.
+#   7. if remote-deploy.sh fails, or the script is stopped by a signal (Ctrl+C, a lost SSH session) while the old release is still in
+#      place, the settings copy goes back over the new settings, and the server is restarted unless it's healthy on them. Then it fails,
+#      saying what state the machine is in.
+#
+# ROOT NEVER WRITES WHERE THE SERVER'S USER CAN: /var/lib/avpx is avpx's own, and a server someone had taken over could leave a link there
+# for root to write through (to /etc/passwd, say) and hand to avpx with chown. So the ban list is made, owned and given its mode in this
+# script's own root-only folder, and only then renamed into place: a rename never follows a link at its destination, and mv -T refuses a
+# folder there. /etc/avpx, where the settings are written, must be root's alone: the script checks that before it writes anything.
 #
 # WHAT IT NEVER TOUCHES: SSH, the firewall (ufw), the list's certificate, the access folder's own files (they stay, unused), and
 # anything else of the machine's. Nothing here narrows a way in.
@@ -99,6 +105,15 @@ case "$shape" in
 esac
 [ -d "$state" ] && [ ! -L "$state" ] || refuse "$state isn't a folder (the server's StateDirectory: deploy/avpx-java.service)"
 
+# The settings' folder must be root's alone (owned by root on a machine, and writable by nobody else), as the settings are written there
+etc_dir="$root/etc/avpx"
+[ -d "$etc_dir" ] && [ ! -L "$etc_dir" ] || refuse "$etc_dir isn't a folder"
+etc_mode=$(stat -c %a "$etc_dir")
+case "$etc_mode" in
+  *[2367][0-7] | *[2367]) refuse "$etc_dir can be written by others than its owner ($etc_mode): it must be root's alone" ;;
+esac
+[ -n "$root" ] || [ "$(stat -c %u "$etc_dir")" -eq 0 ] || refuse "$etc_dir isn't root's: it must be root's alone"
+
 # A folder only root can read, for the alias secret and the new settings while they're made; gone at the end, whatever happens
 work=$(mktemp -d "$root/var/lib/avpx-open.XXXXXXXXXX")
 chmod 0700 "$work"
@@ -140,45 +155,82 @@ copy="$settings.before-open.$when"
 cp -p "$settings" "$copy"
 say "the settings as they were are kept in $copy"
 
-# 3. The ban list, if there's none
-if [ -e "$banlist" ]; then
+# 3. The ban list, if there's nothing there: made, owned and given its mode in root's own folder, then renamed into place (ROOT NEVER
+# WRITES WHERE THE SERVER'S USER CAN, above)
+if [ -e "$banlist" ] || [ -L "$banlist" ]; then
   say "$banlist is there already: left as it is"
 else
-  cp "$here/banned.txt" "$banlist.new"
-  chown "$server_user:$server_user" "$banlist.new"
-  chmod 0600 "$banlist.new"
-  mv -f "$banlist.new" "$banlist"
+  cp "$here/banned.txt" "$work/banned.txt"
+  chown "$server_user:$server_user" "$work/banned.txt"
+  chmod 0600 "$work/banned.txt"
+  mv -fT "$work/banned.txt" "$banlist"
   say "$banlist made from deploy/banned.txt, $server_user's own, 0600"
 fi
 
 # 5, in place: the new settings beside the old, with their owner and mode, then over them in one step
-cp "$work/settings.json" "$settings.new"
-chown --reference="$settings" "$settings.new"
-chmod --reference="$settings" "$settings.new"
-mv -f "$settings.new" "$settings"
-say "the new settings are in place: open, with an alias secret made here, the ban list, and no access folder"
-
 healthy() {
   systemctl is-active --quiet "$service" || return 1
   "$jdk/bin/java" -jar "$current/avpx-smoke.jar" --installed > /dev/null || return 1
 }
 
+# 7. Back: the settings as they were, if the release in place is still the one from before (remote-deploy.sh puts it back when it fails;
+# a signal may have stopped it before its switch). A server still running healthy on them is left running; otherwise it's restarted. If
+# the new release is in place (a signal after the switch), the new settings are its own, and stay.
+release_before=''
+if [ -L "$current" ]; then release_before=$(readlink "$current"); fi
+swapped=no
+
+back() {
+  release_now=''
+  if [ -L "$current" ]; then release_now=$(readlink "$current"); fi
+
+  if [ "$release_now" != "$release_before" ]; then
+    say "the new release is in place ($release_now): its settings, the new ones, stay. Check it: journalctl -u $service"
+    return
+  fi
+
+  say "putting the settings back as they were"
+  cp -p "$copy" "$settings.new"
+  mv -fT "$settings.new" "$settings"
+
+  if ! healthy; then
+    systemctl restart "$service" || true
+  fi
+
+  if healthy; then
+    say "the settings are back, and the release in place is healthy on them. Nothing is open"
+  else
+    say "THE SETTINGS ARE BACK, BUT THE RELEASE IN PLACE ISN'T HEALTHY ON THEM: look at journalctl -u $service"
+  fi
+}
+
+# A signal (Ctrl+C, a lost SSH session, a kill) while the new settings are in place takes the same way back, then the EXIT trap shreds
+stopped() {
+  trap - INT TERM HUP
+  if [ "$swapped" = yes ]; then
+    say "stopped by a signal"
+    back
+  fi
+  exit 130
+}
+trap stopped INT TERM HUP
+
+cp "$work/settings.json" "$settings.new"
+chown --reference="$settings" "$settings.new"
+chmod --reference="$settings" "$settings.new"
+mv -fT "$settings.new" "$settings"
+swapped=yes
+say "the new settings are in place: open, with an alias secret made here, the ban list, and no access folder"
+
 # 6. The build, by its hash, and its health
 if sh "$here/remote-deploy.sh" "$commit" "$want"; then
+  swapped=no
   say "$commit is in place, open, and healthy. The copy of the old settings stays in $copy"
   exit 0
 fi
 
-# 7. Back: the settings as they were. A server still running on them (remote-deploy.sh stopped before its switch: the fetch, the build or
-# the hash) is left running; otherwise it is restarted on whichever release is in place.
-say "remote-deploy.sh failed: putting the settings back as they were"
-cp -p "$copy" "$settings"
-if ! healthy; then
-  systemctl restart "$service" || true
-fi
-if healthy; then
-  say "the settings are back, and the release in place is healthy on them. Nothing is open"
-else
-  say "THE SETTINGS ARE BACK, BUT THE RELEASE IN PLACE ISN'T HEALTHY ON THEM: look at journalctl -u $service"
-fi
+# 7. When remote-deploy.sh fails
+say "remote-deploy.sh failed"
+swapped=no
+back
 exit 1

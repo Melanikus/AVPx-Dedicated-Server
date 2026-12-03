@@ -270,6 +270,7 @@ public final class SealedRelay implements Relay {
   private PasswordChecks checks;
   private PerSender guessesFromAnAddress;
   private PerSender guessesFromAKey;
+  private PerSender guessesFromANetwork;
   private TokenBucket everyoneGuesses;
   private final PerSender startsFromANetwork;
   private byte[] cookieKey;
@@ -348,10 +349,10 @@ public final class SealedRelay implements Relay {
   // A RELAY'S PASSWORD (a server for friends only; CRYPTO.md section 7). Main hands the relay its checks when
   // its settings hold a password (Settings.password), and nothing otherwise, and then a relay is as it always was. On a relay that asks:
   // - a session's PASSWORD message (type 16) is the relay's own, never the core's: one guess a session, handed to the checks' thread
-  //   (PasswordChecks), after three limits: from one address, from one player's key, and from everyone (Limits; past one, refusal 26 and
-  //   the session ends, so it can't go on guessing; a new one costs a whole handshake A);
+  //   (PasswordChecks), after four limits: from one address, from one player's key, from one network, and from everyone (Limits; past one,
+  //   refusal 26 and the session ends, so it can't go on guessing; a new one costs a whole handshake A);
   // - its verdict is taken at a turn (tick): right, and the session may host and join; wrong, and the session ends (refusal 24). A right
-  //   one gives its guess back to its address's limit and its key's: those are for guessing, so only wrong guesses
+  //   one gives its guess back to its address's limit, its key's and its network's: those are for guessing, so only wrong guesses
   //   spend them, and friends behind one router all come in. Everyone's limit and the queue keep it: they cap the checks' work;
   // - until then, its HOST_OPEN and JOIN are dropped (refusal 25), and the game's own retries carry them once the check is done;
   // - nothing of this is ever answered, as no refusal is: a wrong password looks like any other refusal, and every guess costs the same work.
@@ -363,6 +364,8 @@ public final class SealedRelay implements Relay {
     if (checks != null && guessesFromAnAddress == null) {
       guessesFromAnAddress = new PerSender(limits.guessRate, limits.guessBurst, limits.mostSenders, new AddressHasher(bytes));
       guessesFromAKey = new PerSender(limits.keyGuessRate, limits.keyGuessBurst, limits.mostSenders, new AddressHasher(bytes));
+      guessesFromANetwork = new PerSender(limits.networkGuessRate, limits.networkGuessBurst, limits.mostSenders,
+          new AddressHasher(bytes));
       everyoneGuesses = new TokenBucket(limits.everyoneGuessRate, limits.everyoneGuessBurst);
     }
   }
@@ -391,11 +394,12 @@ public final class SealedRelay implements Relay {
       return refused(27);
     }
 
-    // The limits, in this order: one address, one key, then everyone (spent only after the two above, as for handshakes), then room in
+    // The limits, in this order: one address, one key, one network, then everyone (spent only after those, as for handshakes), then room in
     // the checks' queue. The one that held is counted by its name, and names the key only if it was the key's own (Cap). ask wipes the
     // guess either way; when it isn't reached, it's wiped here
     Cap held = !guessesFromAnAddress.allows(s.address, now) ? Cap.GUESSES_PER_ADDRESS
         : !guessesFromAKey.allows(s.player, now) ? Cap.GUESSES_PER_KEY
+        : !guessesFromANetwork.allows(Networks.of(s.address), now) ? Cap.GUESSES_PER_NETWORK
         : !everyoneGuesses.take(now) || !checks.ask(s.key, guess) ? Cap.GUESSES_FROM_EVERYONE : null;
 
     if (held != null) {
@@ -1038,6 +1042,7 @@ public final class SealedRelay implements Relay {
           counts.passwordsRight++;
           guessesFromAnAddress.giveBack(s.guessedFrom, now);
           guessesFromAKey.giveBack(s.player, now);
+          guessesFromANetwork.giveBack(Networks.of(s.guessedFrom), now);
         } else {
           end(s);
           counts.refused[24]++;

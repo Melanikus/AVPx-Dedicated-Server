@@ -445,7 +445,7 @@ Every control message of PROTOCOL.md (the 64-byte HOST_OPEN, JOIN, hellos and th
   - Right, and the session may host and join. Wrong, and the session ends (refusal 24). Until then its HOST_OPEN and JOIN are dropped (refusal 25), and the game's own retries carry them once the check is done. One guess a session: the game sends PASSWORD again before each retry, in case one was lost, and every one after the first is dropped (refusal 27), the session kept.
   - Nothing of it is ever answered, so a wrong password looks like any other refusal. Every guess costs the same work, and the two hashes are compared in the same time whatever they hold.
   - The relay keeps only the password's salt (16 random bytes), its rounds (100,000 to 10,000,000; the tool makes 600,000) and its PBKDF2-HMAC-SHA256 hash, made on the relay's machine by `java/tools/MakeRelayPassword.java`: never the password. A password is 12 to 52 printable ASCII characters, one byte each, so the game, the tool and the relay hash the same bytes; at least 12, because it's the only wall a friends-only server has.
-  - Guessing is limited (section 17). Wrong guesses: 3 a minute from one address, and from one key (a right one is given back, so friends behind one router all come in). Every guess: 1 a second from everyone, 4 at once, and at most 8 waiting for their check. Past any of them the session ends (refusal 26), so another guess costs a whole handshake A. A key over its own limit is named in the log by its alias on that server; one that met an address's or everyone's limit isn't, as a fair friend can.
+  - Guessing is limited (section 17). Wrong guesses: 3 a minute from one address, and from one key, and 12 from one network, an IPv4 /24, so one rented block can't spend everyone's (a right one is given back to each, so friends behind one router all come in). Every guess: 1 a second from everyone, 4 at once, and at most 8 waiting for their check. Past any of them the session ends (refusal 26), so another guess costs a whole handshake A. A key over its own limit is named in the log by its alias on that server; one that met an address's, a network's or everyone's limit isn't, as a fair friend can.
   - If a check ever throws (nothing the settings take can make one), the server writes one line and stops, for systemd to start it again, rather than turning every player away unseen.
   - `GET /v1/relay-keys` says `"password": 1` for such a relay (section 12.1), so the game asks the player for it before it joins.
 
@@ -701,7 +701,7 @@ Each refusal is dropped and counted. The relay answers none of them. The game sh
 23. Handshake A's `s` isn't two keys: its P-384 key isn't on the curve, or is the point at infinity, or its ML-KEM key fails FIPS 203's encapsulation key check (5.1 point 21).
 24. A wrong password, on a relay that asks for one (section 7): the session ends at the turn its check is taken.
 25. A HOST_OPEN or JOIN before the session's password is right, on a relay that asks for one: dropped, the session kept. The game's retries carry it once the check is done.
-26. A password guess over a limit (section 17: one address's, one key's, everyone's, or the checks' queue full): the session ends. Only a key over its own limit is named in the log, by its alias.
+26. A password guess over a limit (section 17: one address's, one key's, one network's, everyone's, or the checks' queue full): the session ends. Only a key over its own limit is named in the log, by its alias.
 27. A PASSWORD the relay won't take: to a relay with no password, not a well-formed one (PROTOCOL.md section 2), a second in one session, or anywhere but the control port. Dropped, the session kept.
 
 ## 17. Every timer and limit
@@ -738,6 +738,7 @@ Each refusal is dropped and counted. The relay answers none of them. The game sh
 | Password guesses | one a session (refusal 27 after it) |
 | Wrong password guesses, one address | 3 a minute, 3 at once; a right one is given back |
 | Wrong password guesses, one key | 3 a minute, 3 at once; a right one is given back |
+| Wrong password guesses, one network (an IPv4 /24) | 12 a minute, 12 at once; a right one is given back |
 | Password guesses, everyone | 1 a second, 4 at once, right or wrong |
 | Password guesses waiting for their check | 8 |
 | A session | 2^32 datagrams each way, or 24 hours |

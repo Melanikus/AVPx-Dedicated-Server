@@ -7,7 +7,8 @@
 #   on 2026-11-09 from the file at that address (980,879 bytes, last changed 2026-08-07), whose build script was read before anything
 #   ran: it compiles the sources with OCaml's own tools, and fetches nothing;
 # - every path in the archive must sit under proverif2.05/, with none absolute and none climbing out with "..", before it's unpacked;
-# - OCaml comes from Ubuntu's archive, which apt checks against Ubuntu's signing keys;
+# - OCaml comes from Ubuntu's archive, through apt sources this file writes itself, each checked against Ubuntu's archive keyring
+#   (modified 2026-12-03 for AVPx Dedicated Server: the step below says why);
 # - it's built with -nointeract, so nothing graphical is needed.
 # A new ProVerif release changes URL and KEY together, looked up the same way. Every action is pinned to a full commit hash
 # (CODING-STANDARD.md rule 7).
@@ -115,10 +116,55 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: OCaml, from Ubuntu's signed archive
+      # OCaml from Ubuntu's archive, through apt sources of this check's own (modified 2026-12-03 for AVPx Dedicated Server). One
+      # runner of a 2026-12-03 run had no Ubuntu source at all, only Microsoft's, so "Unable to locate package ocaml-nox" and its group
+      # never ran. So apt here reads only the sources written below, whatever the runner has: noble, noble-updates and noble-security,
+      # from Ubuntu's own addresses, each checked against Ubuntu's archive keyring (Signed-By). Plain http is how Ubuntu's archive is
+      # served: apt checks every file it fetches against the release file Ubuntu signed, so a file changed on the way is refused.
+      # - An update that fails anywhere fails this step (--error-on=any). Without it, a fetch that failed is only a warning ("W:"), and
+      #   apt goes on with old lists, or none. This step shows in its log that the runner's apt takes that option, never assuming it:
+      #   apt refuses an option it doesn't have, so the same update with a made-up option must fail, naming it, before the real one runs.
+      # - ocaml-nox must then have a version to install from those sources (its "Candidate"), or this fails, saying so.
+      - name: OCaml, from Ubuntu's signed archive, through sources of this check's own
         run: |
-          sudo apt-get update -q
-          sudo apt-get install -y -q --no-install-recommends ocaml-nox
+          set -eu
+          keyring=/usr/share/keyrings/ubuntu-archive-keyring.gpg
+          [ -s "$keyring" ] || { echo "no Ubuntu archive keyring at $keyring, so nothing from Ubuntu's archive could be checked: this fails"; exit 1; }
+          . /etc/os-release
+          [ "${VERSION_CODENAME:-}" = noble ] || { echo "this runner is Ubuntu \"${VERSION_CODENAME:-unknown}\", and the sources below are noble's: this fails"; exit 1; }
+          sources="$RUNNER_TEMP/apt-sources"
+          mkdir -p "$sources"
+          cat > "$sources/ubuntu.sources" <<'EOF'
+          Types: deb
+          URIs: http://archive.ubuntu.com/ubuntu/
+          Suites: noble noble-updates
+          Components: main universe
+          Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
+
+          Types: deb
+          URIs: http://security.ubuntu.com/ubuntu/
+          Suites: noble-security
+          Components: main universe
+          Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
+          EOF
+          # Every apt command below reads only that folder's sources: none from /etc/apt
+          ours="-o Dir::Etc::SourceList=/dev/null -o Dir::Etc::SourceParts=$sources"
+          apt-get --version | sed -n 1p
+          if sudo apt-get $ours update -q --made-up-option=any > "$RUNNER_TEMP/apt-made-up.out" 2>&1; then
+            cat "$RUNNER_TEMP/apt-made-up.out"; echo "this runner's apt took a made-up option, so its taking --error-on=any would prove nothing: this fails"; exit 1
+          fi
+          grep -q 'made-up-option' "$RUNNER_TEMP/apt-made-up.out" \
+            || { cat "$RUNNER_TEMP/apt-made-up.out"; echo "this runner's apt failed with a made-up option, but not for it, so its refusing options it doesn't have is unshown: this fails"; exit 1; }
+          echo "this runner's apt refuses an option it doesn't have: $(grep 'made-up-option' "$RUNNER_TEMP/apt-made-up.out" | sed -n 1p)"
+          sudo apt-get $ours update -q --error-on=any \
+            || { echo "apt's update from Ubuntu's archive failed somewhere, or this apt doesn't take --error-on=any, so nothing is installed: this fails"; exit 1; }
+          echo "this runner's apt took --error-on=any, and every source was fetched with no error"
+          candidate=$(apt-cache $ours policy ocaml-nox | sed -n 's/^ *Candidate: //p')
+          case "$candidate" in
+            ''|'(none)') apt-cache $ours policy ocaml-nox; echo "Ubuntu's archive offers no ocaml-nox to install (candidate: \"$candidate\"), so ProVerif can't be built: this fails"; exit 1 ;;
+          esac
+          echo "ocaml-nox from Ubuntu's archive: $candidate"
+          sudo apt-get $ours install -y -q --no-install-recommends ocaml-nox
           ocamlopt -version
       - name: ProVerif 2.05 from INRIA's source, checked by its pinned SHA-256, then built
         env:

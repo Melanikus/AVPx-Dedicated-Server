@@ -10,8 +10,8 @@
 #   2. its sha256 is the one pinned below;
 #   3. it says it is the version pinned below.
 #
-# The version, its address, its sha256 and Adoptium's fingerprint were looked up on 2026-11-08 from two places that agreed: the
-# release's own .sha256.txt, and Adoptium's API (api.adoptium.net/v3/assets/release_name/eclipse/jdk-25.0.5+8); the fingerprint from
+# The version, its address, its sha256 and Adoptium's fingerprint were looked up on 2026-12-03 from two places that agreed: the
+# release's own .sha256.txt, and Adoptium's API (api.adoptium.net/v3/assets/release_name/eclipse/jdk-25.0.5.1+2); the fingerprint from
 # adoptium.net/installation/gpg-verification. A new JDK changes all four lines below together, in one commit, looked up the same way.
 #
 # FOR WHOEVER BUILDS THIS YEARS FROM NOW (the owner's "built to outlive us", 2026-11-09), what each pin is, and what to do when it fails:
@@ -33,9 +33,9 @@
 #     these four lines. It isn't a fault in the code.
 set -eu
 
-JDK_RELEASE='25.0.5+8'
-JDK_URL='https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5%2B8/OpenJDK25U-jdk_x64_linux_hotspot_25.0.5_8.tar.gz'
-JDK_SHA256='68982529869257d0ee6b824ec5aa270ff8b118bb438670da0b97ebdab178d7fb'
+JDK_RELEASE='25.0.5.1+2'
+JDK_URL='https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5.1%2B2/OpenJDK25U-jdk_x64_linux_hotspot_25.0.5.1_2.tar.gz'
+JDK_SHA256='760f91b22c3efc9bd1b64ff950598231be82928cc807e30691a0e7a2995a62c0'
 ADOPTIUM_FINGERPRINT='3B04D753C9050D9A5D343F39843C48A565F8F04B'
 ADOPTIUM_KEY_URL='https://packages.adoptium.net/artifactory/api/gpg/key/public'
 

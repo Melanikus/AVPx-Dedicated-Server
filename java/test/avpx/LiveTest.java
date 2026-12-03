@@ -25,6 +25,7 @@ import avpx.v2.Channel;
 import avpx.v2.Fragments;
 import avpx.v2.HandshakeA;
 import avpx.v2.Identity;
+import avpx.v2.OpenApprovals;
 import avpx.v2.SealedRelay;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -124,6 +125,32 @@ public final class LiveTest {
 
   private static void sendTo(DatagramSocket s, int port, byte[] data) throws IOException {
     s.send(new DatagramPacket(data, data.length, new InetSocketAddress(loopback(), port)));
+  }
+
+  // Handshake A from a game's socket to a version 2 relay's control port, as a game runs it: A0 and its cookie, A1's five datagrams, A2's
+  // three read and checked (the relay proved), A3 sent. Gives back the game's sealed channel; what says which player, for the checks' words
+  private static Channel handshakeOverUdp(DatagramSocket game, HandshakeA.RelayKeys keys, Identity who, String what) throws IOException {
+    byte[] id = RandomBytes.secure().next(8);
+    byte[] cookieAnswer = ask(game, CONTROL, Fragments.cut(Fragments.toRelay(), 1, id, new byte[16], new byte[0]).get(0));
+    ok(cookieAnswer != null && cookieAnswer.length == 64, what + "'s A0: 64 bytes back");
+    byte[] cookie = Arrays.copyOfRange(cookieAnswer, 16, 32);
+    HandshakeA.Initiator initiator = HandshakeA.writeA1(REGION, keys.p384Public(), keys.kemPublic(), who, new SecureRandom());
+
+    for (byte[] d : Fragments.cut(Fragments.toRelay(), 3, id, cookie, initiator.a1())) {
+      sendTo(game, CONTROL, d);
+    }
+
+    byte[] first = next(game);
+    byte[] second = next(game);
+    byte[] third = next(game);
+    ok(first != null && second != null && third != null, what + "'s A2: three datagrams back, so the relay took a key nobody approved");
+    Fragments.Assembly a2 = new Fragments.Assembly(Fragments.read(Fragments.toRelay(), first));
+    ok(a2.add(Fragments.read(Fragments.toRelay(), first)) && a2.add(Fragments.read(Fragments.toRelay(), second))
+        && a2.add(Fragments.read(Fragments.toRelay(), third)), what + "'s A2 fits together");
+    HandshakeA.Initiator.Done done = initiator.readA2(a2.message());
+    ok(done != null, what + " takes A2: the relay is proved");
+    sendTo(game, CONTROL, Fragments.cut(Fragments.toRelay(), 5, id, cookie, done.a3()).get(0));
+    return Channel.gameSide(done.keys(), System.currentTimeMillis());
   }
 
   // Sends from s to a port, and waits for the next packet s gets (or null within a second)
@@ -488,6 +515,36 @@ public final class LiveTest {
 
         same(ask(game, CONTROL, Protocol.encode(Message.of(Type.ECHO).secret(Tests.bytes(16, 1)).number(1))), null,
             "a version 1 ECHO gets nothing from a version 2 relay");
+      } finally {
+        relay.stop();
+      }
+    });
+
+    // AN OPEN RELAY over its real UDP ports (the owner, 2026-12-02, RULINGS R-ACC-1: "Completely open, they auto send and server auto
+    // accepts their unique key"): two players with keys made just now, that nobody approved, each through handshake A from a socket of
+    // their own; the first hosts, the second joins its game by its code. No access code, no approval, no decisions file.
+    liveTest("an open version 2 relay over its real UDP ports: two strangers' handshakes, a game hosted and joined, no approval", () -> {
+      HandshakeA.RelayKeys keys = HandshakeA.RelayKeys.of(P384.generate(new SecureRandom()), MlKem.generate(new SecureRandom()));
+      SealedRelay sealed = new SealedRelay(CONTROL, PORTS, REGION, KEY, keys, new OpenApprovals(), RandomBytes.secure(), new SecureRandom(),
+          new RelayCore.Limits(), new SealedRelay.Limits(), System.currentTimeMillis());
+      RelaySockets relay = RelaySockets.start(LOOPBACK, sealed, line -> { }, System::currentTimeMillis);
+
+      try (DatagramSocket hostSocket = socket(); DatagramSocket joinerSocket = socket()) {
+        Identity hostKey = Identity.of(P384.generate(new SecureRandom()), MlKem.generate(new SecureRandom()));
+        Identity joinerKey = Identity.of(P384.generate(new SecureRandom()), MlKem.generate(new SecureRandom()));
+        Channel host = handshakeOverUdp(hostSocket, keys, hostKey, "the host");
+        Channel joiner = handshakeOverUdp(joinerSocket, keys, joinerKey, "the joiner");
+
+        long now = System.currentTimeMillis();
+        byte[] openAnswer = ask(hostSocket, CONTROL, host.seal(Protocol.encode(Message.of(Type.HOST_OPEN)), now));
+        byte[] opened = openAnswer == null ? null : host.open(openAnswer, System.currentTimeMillis());
+        ok(opened != null && Protocol.decode(opened).type() == Type.HOST_OPENED, "the first stranger hosts: HOST_OPENED, sealed");
+        Message hostOpened = Protocol.decode(opened);
+
+        now = System.currentTimeMillis();
+        byte[] joinAnswer = ask(joinerSocket, CONTROL, joiner.seal(Protocol.encode(Message.of(Type.JOIN).code(hostOpened.code())), now));
+        byte[] joined = joinAnswer == null ? null : joiner.open(joinAnswer, System.currentTimeMillis());
+        ok(joined != null && Protocol.decode(joined).type() == Type.JOIN_PORT, "the second joins its game by its code: JOIN_PORT, sealed");
       } finally {
         relay.stop();
       }

@@ -662,5 +662,30 @@ public final class SealedRelayTest {
       List<Out> up = relay.receive(slot, "10.0.0.73", 6001, gamePacket(1), NOW);
       ok(up.size() == 1 && up.get(0).address().equals("10.0.0.72"), "and the games' own sealed packets go through, joiner to host");
     });
+
+    // The ban list is what's left of approval on an open relay (RULINGS R-ACC-1: "a key can still be banned")
+    test("an open relay's ban: a banned key is refused at A1 (refusal 22), and a key banned while playing is ended at the next turn", () -> {
+      OpenApprovals approvals = new OpenApprovals();
+      SealedRelay relay = new SealedRelay(CONTROL, PORTS, REGION, PASS_KEY, KEYS, approvals, SeededRandom.of(5), ScriptedRandom.seeded(6),
+          new RelayCore.Limits(), new SealedRelay.Limits(), NOW);
+      Identity playing = stranger(74);
+      Player player = new Player("10.0.0.74", 5000, handshakeAs(relay, "10.0.0.74", 5000, playing, 74, NOW));
+      same(player.hear(player.say(relay, Message.of(Type.HOST_OPEN), NOW).get(0), NOW).type(), Type.HOST_OPENED, "a stranger hosts");
+
+      Identity banned = stranger(75);
+      approvals.banned(Set.of(fingerprintOf(playing), fingerprintOf(banned)));
+      relay.tick(NOW);
+      same(relay.counts.revoked, 1L, "the player banned while playing is ended at the next turn, with what they held");
+      same(player.say(relay, Message.of(Type.HOST_OPEN), NOW).size(), 0, "and their session answers nothing more");
+
+      Begun begun = begin(relay, "10.0.0.75", 5000, banned, 75, NOW);
+      same(sendAll(relay, "10.0.0.75", 5000, begun.a1(), NOW).size(), 0, "a banned key's A1: no A2, no answer");
+      same(relay.counts.refused[22], 1L, "refusal 22, as a key a relay that approves players hasn't approved");
+
+      approvals.banned(Set.of());
+      Player back = new Player("10.0.0.75", 5001, handshakeAs(relay, "10.0.0.75", 5001, banned, 76, NOW));
+      same(back.hear(back.say(relay, Message.of(Type.HOST_OPEN), NOW).get(0), NOW).type(), Type.HOST_OPENED,
+          "a key taken off the list comes in again");
+    });
   }
 }

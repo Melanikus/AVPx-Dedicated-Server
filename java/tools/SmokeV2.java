@@ -27,6 +27,10 @@ import java.util.Set;
 // The smoke test of an installed version 2 relay (CRYPTO.md), from outside its process, the way the game talks to it. Written
 // 2026-11-09 by Melanikus for AVPx Dedicated Server. Smoke.java runs it, with --installed, when the machine's settings say "protocol": 2.
 //
+// Modified 2026-12-02 by Melanikus for AVPx Dedicated Server: an open relay (its settings' "access", open by default) takes a player
+// nobody approved, so there the stranger's handshake must FINISH, and the whole game is played by two players made on the spot, with no
+// identities file and no approval. A relay that approves players (legacy) is checked as before.
+//
 // WHAT IT CHECKS: the relay's control port answers A0; handshake A proves the relay (its static keys are the ones the settings hold); a
 // whole game goes through it sealed (HOST_OPEN with no cookie round, JOIN, NEW_JOINER under the host's own session, both hellos, READY);
 // 100 of the games' own sealed packets (AVPG) each way, and handshake B's datagrams (AVPE), pass through the joiner's port byte for byte;
@@ -49,7 +53,8 @@ final class SmokeV2 {
   private record Player(DatagramSocket socket, Channel channel) {
   }
 
-  // identities: the file --identities named (two players the owner approved), or null for none
+  // identities: the file --identities named (two players the server's owner approved), or null for none. On an open relay none is
+  // needed: two players are made here.
   static void run(Settings settings, Path identities) throws Exception {
     String why = pin();
     Smoke.check(why == null, "the pin: this copy of version 2's game side makes crypto-v2.json's handshake A, byte for byte",
@@ -78,8 +83,15 @@ final class SmokeV2 {
         return;
       }
 
-      // A player nobody approved, made here and now: the relay must give it nothing
-      handshake(stranger, control, region, p384, kem, SmokeIdentities.fresh(), false, "a player nobody approved");
+      // A player nobody approved, made here and now. A relay that approves players must give it nothing; an open relay must take it, and
+      // then the whole game below is played by two more players made here, with no approval at all.
+      boolean open = settings.open();
+      handshake(stranger, control, region, p384, kem, SmokeIdentities.fresh(), open,
+          open ? "a player nobody approved, on an open relay" : "a player nobody approved");
+
+      if (players == null && open) {
+        players = new Identity[] {SmokeIdentities.fresh(), SmokeIdentities.fresh()};
+      }
 
       if (players == null) {
         System.out.println("NOT RUN  the whole game through the relay: version 2 takes approved players only. Make two identities with"
@@ -234,7 +246,8 @@ final class SmokeV2 {
     return Fragments.cut(Fragments.toRelay(), 1, id, new byte[16], new byte[0]).get(0);
   }
 
-  // Handshake A, datagram by datagram, as player. approved says whether the relay should take this player (CRYPTO.md section 6). If it
+  // Handshake A, datagram by datagram, as player. approved says whether the relay should take this player (CRYPTO.md section 6: an open
+  // relay takes any key it hasn't banned, one that approves players only theirs). If it
   // should: the player's side, once the relay has proved itself, or null. If not: the check is that nothing at all comes back (refusal
   // 22 is answered with nothing), and it gives null.
   private static Player handshake(DatagramSocket s, int control, String region, byte[] p384, byte[] kem, Identity player, boolean approved,

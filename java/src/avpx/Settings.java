@@ -45,10 +45,12 @@ import java.util.regex.Pattern;
 //   protocol       which protocol the relay speaks                   1 (PROTOCOL.md) or 2 (CRYPTO.md); default 1. One only: version 2
 //                                                                    is a new deployment, with no mixing of the two
 //   staticKeys     the relay's static keys, for protocol 2           an object, below; required for protocol 2, refused for 1
-//   access         who may play here, with protocol 2                "approved" (only the players the server's owner approved, through
-//                                                                    the access store) or "open" (anyone, by the key their game sends
-//                                                                    by itself, unless the ban list names it; added 2026-12-02); default
-//                                                                    "approved". "open" only with protocol 2
+//   access         who may play here, with protocol 2                "open" (anyone, by the key their game sends by itself, unless the
+//                                                                    ban list names it; added 2026-12-02), the default; or "approved"
+//                                                                    (LEGACY: only the players the server's owner approved, through the
+//                                                                    access store, by the access code a game showed until 2026-12-02;
+//                                                                    games since show none, so such a relay takes no new player). A
+//                                                                    server only for friends is open, with a password. Protocol 2 only
 //   accessFolder   the access store's folder (AccessStore.java)      a path, or "" for none; default "". Required for protocol 2 with
 //                                                                    "access": "approved" (CRYPTO.md section 6); not used when open.
 //                                                                    With none, the list answers access requests "closed". The deploy
@@ -547,7 +549,10 @@ public final class Settings {
     }
 
     HandshakeA.RelayKeys keys = protocol == 2 ? staticKeys(given.get("staticKeys")) : null;
-    Object accessGiven = given.getOrDefault("access", "approved");
+    // A version 2 relay is open unless its settings say "approved", which is legacy (2026-12-02): games since show no access code, so
+    // such a relay can take no new player. Version 1 has no access of its own, so it's never open.
+    boolean accessNamed = given.containsKey("access");
+    Object accessGiven = accessNamed ? given.get("access") : protocol == 2 ? "open" : "approved";
 
     if (!"approved".equals(accessGiven) && !"open".equals(accessGiven)) {
       throw new Refused("access must be \"approved\" or \"open\"");
@@ -569,8 +574,13 @@ public final class Settings {
           + "deploy makes it (deploy/README.md)");
     }
 
+    // Settings written for approval before 2026-12-02 have an access store and no "access": they're refused, saying what changed, rather
+    // than started open or closed by a guess
+    String changed = accessNamed ? "" : " (a version 2 relay is open unless its settings say \"access\": \"approved\", and approved is "
+        + "legacy: deploy/README.md)";
+
     if (open && !accessFolder.isEmpty()) {
-      throw new Refused("accessFolder is for \"access\": \"approved\"; an open relay has no access store");
+      throw new Refused("accessFolder is for \"access\": \"approved\"; an open relay has no access store" + changed);
     }
 
     if (!open && !banList.isEmpty()) {
@@ -581,7 +591,8 @@ public final class Settings {
     byte[] aliasKey = given.containsKey("aliasKey") ? passKey(given.get("aliasKey"), "aliasKey") : null;
 
     if (open && aliasKey == null) {
-      throw new Refused("aliasKey is needed with \"access\": \"open\": 32 random bytes made on the machine (openssl rand -hex 32)");
+      throw new Refused("aliasKey is needed with \"access\": \"open\": 32 random bytes made on the machine (openssl rand -hex 32)"
+          + changed);
     }
 
     if (!open && aliasKey != null) {

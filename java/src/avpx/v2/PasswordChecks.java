@@ -13,8 +13,8 @@ import java.util.function.Consumer;
 // A relay's password checks, on a thread of their own. Written 2026-12-02 for AVPx
 // Dedicated Server.
 //
-// WHY A THREAD OF THEIR OWN: a check is PBKDF2 (Pbkdf2.java) at the relay's round count, 100,000 or more; at 600,000 that is about half a
-// second of one core. The relay works every datagram on one thread, so a check there would hold every game's traffic for that long, and
+// WHY A THREAD OF THEIR OWN: a check is PBKDF2 (Pbkdf2.java) at the relay's round count, 100,000 or more; at 600,000 that was 116 ms on
+// a fast desktop core and about 1.1 s on a machine with one virtual core (up to 3.6 s for the first checks after a start). The relay works every datagram on one thread, so a check there would hold every game's traffic for that long, and
 // a stranger could freeze the relay just by guessing. So the relay hands each guess here (ask) and goes on at once; this class's one
 // thread works through them in turn, and the relay takes the verdicts at its next turn (take), as it takes the access store's revokes
 // (AccessStore). At most MOST_WAITING wait at once: one more is refused, and the relay ends that session, as for any refusal.
@@ -31,8 +31,11 @@ public final class PasswordChecks {
   }
 
   // At most this many guesses wait for the thread at once; one more is refused (CRYPTO.md section 17). With the relay's limits on how
-  // often anyone may guess, it also caps how much of a core the checks can take
-  public static final int MOST_WAITING = 8;
+  // often anyone may guess, it also caps how much of a core the checks can take. Modified 2026-12-03: 4, not 8. The rounds (at most
+  // 600,000), this queue and the 15 s a session has to hold a game (SealedRelay.Limits.gameWithinMilliseconds) are tied together: on the
+  // smallest machine measured, the last of a full queue behind a cold check hears its verdict in about 3.6 + 4 x 1.1 = 8 s, where 8
+  // waiting took about 12.4 s, too close to 15. Raise one of the three, and check the others (PasswordChecksTest).
+  public static final int MOST_WAITING = 4;
 
   private record Guess(String session, char[] typed) {
   }

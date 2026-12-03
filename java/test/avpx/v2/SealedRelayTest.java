@@ -1184,18 +1184,24 @@ public final class SealedRelayTest {
       ok(lines.stream().anyMatch(line -> line.contains(alias.of(guesserId))), "and it is named, by its alias: " + lines);
       ok(lines.stream().noneMatch(line -> line.contains(guesserId.substring(0, 32))), "never by its id");
 
-      // Three keys from one address spend its limit; a fourth key from it is refused, counted, and not named
+      // Three keys from one address spend its limit; a fourth key from it is refused, counted, and not named. On a relay of its own, so the
+      // checks' queue (PasswordChecks.MOST_WAITING, 4) holds this part's three waiting guesses and not the part above's too (modified
+      // 2026-12-03: the queue went from 8 to 4)
+      SealedRelay byAddress = new SealedRelay(CONTROL, PORTS, REGION, PASS_KEY, KEYS, new OpenApprovals(alias), SeededRandom.of(5),
+          ScriptedRandom.seeded(6), new RelayCore.Limits(), roomy, NOW);
+      byAddress.usePassword(passwordChecks());
+
       for (int i = 0; i < 3; i++) {
-        new Player("10.0.9.1", 5000 + i, handshakeAs(relay, "10.0.9.1", 5000 + i, stranger(960 + i), 960 + i, NOW)).sayRaw(relay,
+        new Player("10.0.9.1", 5000 + i, handshakeAs(byAddress, "10.0.9.1", 5000 + i, stranger(960 + i), 960 + i, NOW)).sayRaw(byAddress,
             passwordMessage(RELAY_PASSWORD), NOW);
       }
 
       Identity friend = stranger(963);
-      new Player("10.0.9.1", 5003, handshakeAs(relay, "10.0.9.1", 5003, friend, 963, NOW)).sayRaw(relay, passwordMessage(RELAY_PASSWORD),
-          NOW);
-      same(relay.counts.tripped[SealedRelay.Cap.GUESSES_PER_ADDRESS.ordinal()], 1L, "the address's fourth: its limit held");
+      new Player("10.0.9.1", 5003, handshakeAs(byAddress, "10.0.9.1", 5003, friend, 963, NOW)).sayRaw(byAddress,
+          passwordMessage(RELAY_PASSWORD), NOW);
+      same(byAddress.counts.tripped[SealedRelay.Cap.GUESSES_PER_ADDRESS.ordinal()], 1L, "the address's fourth: its limit held");
       String friendId = Identity.idHex(friend.p384Public(), friend.kemPublic());
-      ok(relay.tick(NOW).stream().noneMatch(line -> line.contains(alias.of(friendId))), "and the key that met it isn't named");
+      ok(byAddress.tick(NOW).stream().noneMatch(line -> line.contains(alias.of(friendId))), "and the key that met it isn't named");
 
       // Everyone's limit: the second guess, from its own address and key, is refused, counted, and not named
       SealedRelay.Limits tight = new SealedRelay.Limits();
@@ -1212,7 +1218,7 @@ public final class SealedRelayTest {
       same(capped.counts.tripped[SealedRelay.Cap.GUESSES_FROM_EVERYONE.ordinal()], 1L, "everyone's limit held");
       String lateId = Identity.idHex(late.p384Public(), late.kemPublic());
       ok(capped.tick(NOW).stream().noneMatch(line -> line.contains(alias.of(lateId))), "and the key that met it isn't named");
-      same(relay.counts.refused[26] + capped.counts.refused[26], 3L, "each still refusal 26, its session ended");
+      same(relay.counts.refused[26] + byAddress.counts.refused[26] + capped.counts.refused[26], 3L, "each still refusal 26, its session ended");
     });
 
     // The limits on one address and one key are for guessing, so a RIGHT password gives its guess back to both, once

@@ -121,7 +121,7 @@ public final class SealedRelay implements Relay {
     public double keyGuessBurst = 3;
     public double networkGuessRate = 12.0 / 60;       // and from one network (an IPv4 /24, Networks.java): four addresses' worth, so
     public double networkGuessBurst = 12;             //   one rented block can't spend everyone's below and keep friends out
-    public double everyoneGuessRate = 1;              // and from everyone: with PasswordChecks' queue of 8, what caps the checks' CPU
+    public double everyoneGuessRate = 1;              // and from everyone: with PasswordChecks' queue of 4, what caps the checks' CPU
     public double everyoneGuessBurst = 4;
     // An open relay's caps (2026-12-02, THE CAPS AN OPEN RELAY NEEDS, above). A network is an IPv4 address's /24 (Networks.java).
     public int mostAssembliesPerNetwork = 64;         // A1s being put together from one network: four addresses' worth

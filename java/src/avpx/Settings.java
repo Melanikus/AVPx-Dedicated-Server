@@ -73,7 +73,7 @@ import java.util.regex.Pattern;
 // The password (optional, added 2026-12-02: a server only for those who know it): never the password itself, only its
 // PBKDF2-HMAC-SHA256 hash (Java SE's own), which java/tools/MakeRelayPassword.java makes from the password the operator types:
 //   salt           16 random bytes, new for each password            32 hex digits, small letters, not all 0
-//   iterations     how many rounds PBKDF2 runs                       100,000 to 10,000,000
+//   iterations     how many rounds PBKDF2 runs                       100,000 to 600,000 (what the tool makes)
 //   hash           PBKDF2's 32 bytes for the password and salt       64 hex digits, small letters, not all 0
 //
 // The list:
@@ -113,7 +113,7 @@ public final class Settings {
   private static final int MOST_HOST_LENGTH = 63;
   private static final int MOST_PATH_LENGTH = 260;
   // 16 relays, each with every field at its longest and both public keys (15 of them: the list's own takes its keys from staticKeys),
-  // each with "password": 1, and every other setting at its longest, come to 55,554 bytes written with no spaces. 64 KB leaves room for
+  // each with "password": 1, and every other setting at its longest, come to 55,552 bytes written with no spaces. 64 KB leaves room for
   // the spaces and line ends a person puts in (SettingsTest.java checks both fit).
   private static final int MOST_SETTINGS_BYTES = 64 * 1024;
   private static final int MOST_NAME_SHOWN = 40;
@@ -121,7 +121,10 @@ public final class Settings {
   // PBKDF2-HMAC-SHA-256's one block, as Pbkdf2.java makes it: written once, there (CODING-STANDARD rule 9)
   public static final int PASSWORD_HASH_BYTES = Pbkdf2.HASH_BYTES;
   public static final int LEAST_PASSWORD_ITERATIONS = 100_000;
-  public static final int MOST_PASSWORD_ITERATIONS = 10_000_000;
+  // At most what MakeRelayPassword makes: one check is about 116 ms on a fast desktop (i9-13900HX, measured 2026-12-03) and some times
+  // that on a small server. The checks' queue holds 8 and one runs (PasswordChecks), so a friend waits at most nine checks, which must
+  // stay well inside the 15 s a session has to hold a game (SealedRelay.Limits.gameWithinMilliseconds), or it ends before the game opens
+  public static final int MOST_PASSWORD_ITERATIONS = 600_000;
 
   // The file's own object, the list's object in it, the list of relays in that, and each relay's object
   private static final int FILE_DEPTH = 4;
@@ -372,7 +375,8 @@ public final class Settings {
     Object rounds = given.get("iterations");
 
     if (!(rounds instanceof Long n) || n < LEAST_PASSWORD_ITERATIONS || n > MOST_PASSWORD_ITERATIONS) {
-      throw new Refused("password.iterations must be a whole number from " + LEAST_PASSWORD_ITERATIONS + " to " + MOST_PASSWORD_ITERATIONS);
+      throw new Refused("password.iterations must be a whole number from " + LEAST_PASSWORD_ITERATIONS + " to " + MOST_PASSWORD_ITERATIONS
+          + ": more would keep a friend waiting behind the other checks past the time a session has to hold a game");
     }
 
     byte[] hash = passwordBytes(given.get("hash"), "password.hash", PASSWORD_HASH_BYTES);

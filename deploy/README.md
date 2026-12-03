@@ -10,6 +10,7 @@ Written 2026-11-08 by Melanikus; for the Java server only from 2026-11-09. It's 
 |---|---|
 | `avpx-java.service` | The systemd service. It runs as its own user, `avpx`, with no rights but listening on port 443, and starts again if it stops |
 | `remote-deploy.sh` | What the machine runs to take one commit: it fetches it, builds it as a user with no rights, checks the jars are the tested ones, switches, health-checks, and rolls back on failure |
+| `open-relay.sh` | Opens a version 2 relay set up to approve players before 2026-12-02: its settings and the build that runs them, in one go, or both put back (section "Opening a relay set up before 2026-12-02") |
 | `pull-deploy.sh` | What the machine runs, every 5 minutes, to fetch its own deploys: it asks GitHub for a deploy the owner approved, checks everything about it and main's blockers, and only then runs `remote-deploy.sh`. Nothing fetched runs as root |
 | `avpx-pull.service`, `avpx-pull.timer` | The systemd service and timer that run `pull-deploy.sh` (section "The machine fetches its own deploys") |
 | `check-blockers.sh` | Refuses every deploy while SERVER-BLOCKERS.md lists anything |
@@ -189,6 +190,15 @@ A version 2 relay is open by default (since 2026-12-02): it takes any player's k
 - **Start the file from `deploy/banned.txt`** (in a copy of this repository), as the `avpx` user, so it's `avpx`'s with rights for nobody else: `sudo -u avpx install -m 0600 deploy/banned.txt /var/lib/avpx/banned.txt`. Edit it the same way: `sudo -u avpx nano /var/lib/avpx/banned.txt`. Its top says what a line is.
 - **The server reads it at start** (it must be there and good, or the server doesn't start, and says why), **then about once a second, only when it has changed.** A new ban ends that player's games within a second or two. A bad line is skipped and named in the log by its number; a file over 1 MB or 10,000 keys, gone or unreadable keeps the last good list. To take every ban away, leave it with no keys.
 - **If reading it ever hangs for 60 s** (a file swapped for a named pipe, or a disk that has stopped), the server says so and stops, and systemd starts it again.
+
+### 7. Opening a relay set up before 2026-12-02
+
+A relay whose settings were written to approve players (an `accessFolder`, no `"access"`) can't simply take a build of 2026-12-02 or later: that build refuses those settings, and an older build refuses the new ones. `deploy/open-relay.sh` changes both together, as root, from a copy of this repository's `deploy/` folder (it reads `banned.txt` and `remote-deploy.sh` beside it):
+1. **Stop the deploy timer** if it's on: `systemctl stop avpx-pull.timer` (the script refuses while it runs).
+2. **See what it would do:** `sh open-relay.sh --dry-run <commit> <jars sha256>`. It checks everything, makes the new settings in a folder only root can read, says what would change (by name only, never a key), and changes nothing.
+3. **Do it:** `sh open-relay.sh <commit> <jars sha256>`. It keeps a copy of the settings (`/etc/avpx/settings.json.before-open.<UTC time>`, same owner and mode), puts `deploy/banned.txt` in `/var/lib/avpx/banned.txt` if there's no ban list yet, makes the alias secret on the machine with openssl (never printed, never in a command's arguments, shredded after), writes the new settings (open, the alias secret, the ban list, no access folder; everything else as it was), and runs `remote-deploy.sh` with the two values. If that fails, the copy goes back, and the server is restarted unless it's healthy on it.
+- It never touches SSH, the firewall, the certificate, or the access folder's own files.
+- While the new build is built (a few minutes), the server keeps running on the settings it started with; if it restarted in that window, it would refuse the new ones until the switch.
 
 ## Later: the public machine
 

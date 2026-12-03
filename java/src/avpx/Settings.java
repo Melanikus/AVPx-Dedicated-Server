@@ -113,8 +113,8 @@ public final class Settings {
   private static final int MOST_HOST_LENGTH = 63;
   private static final int MOST_PATH_LENGTH = 260;
   // 16 relays, each with every field at its longest and both public keys (15 of them: the list's own takes its keys from staticKeys),
-  // each with "password": 1, and every other setting at its longest, come to 55,554 bytes written with no spaces. 64 KB leaves room for the spaces and line ends
-  // a person puts in (SettingsTest.java checks both fit).
+  // each with "password": 1, and every other setting at its longest, come to 55,554 bytes written with no spaces. 64 KB leaves room for
+  // the spaces and line ends a person puts in (SettingsTest.java checks both fit).
   private static final int MOST_SETTINGS_BYTES = 64 * 1024;
   private static final int MOST_NAME_SHOWN = 40;
   public static final int PASSWORD_SALT_BYTES = 16;
@@ -307,8 +307,10 @@ public final class Settings {
 
   // A key's bytes, from exactly 2 hex digits (small letters) for each, and never all 0
   private static byte[] keyBytes(Object value, String name, int bytes) throws Refused {
-    if (!(value instanceof String text) || text.length() != 2 * bytes || !HEX.matcher(text).matches() || ALL_ZERO.matcher(text).matches()) {
-      throw new Refused(name + " must be " + (2 * bytes) + " hex digits, small letters, and not all 0 (java/tools/MakeRelayKeys.java makes it)");
+    if (!(value instanceof String text) || text.length() != 2 * bytes || !HEX.matcher(text).matches()
+        || ALL_ZERO.matcher(text).matches()) {
+      throw new Refused(name + " must be " + (2 * bytes) + " hex digits, small letters, and not all 0 (java/tools/MakeRelayKeys.java "
+          + "makes it)");
     }
 
     return HexFormat.of().parseHex(text);

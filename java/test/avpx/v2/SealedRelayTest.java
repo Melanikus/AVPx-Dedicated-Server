@@ -624,5 +624,43 @@ public final class SealedRelayTest {
       ok(line.contains("version 2: 1 cookies asked, 1 handshakes started"), "it has version 2's counts: " + line);
       ok(!line.contains("10.0.0.1") && !line.contains("5000"), "and no address or port");
     });
+
+    // AN OPEN RELAY (the owner, 2026-12-02: "Completely open, they auto send and server auto accepts their unique key"; RULINGS R-ACC-1):
+    // a player nobody approved, with a key made just now, comes in by itself. First what a relay that approves players does with two such
+    // strangers today (the deployed one's rule: refusal 22, CRYPTO.md section 16, before any of A2's work); then the same two through an
+    // open relay, as a whole game: both handshakes, the game opened and joined, both hellos, READY.
+    test("a relay that approves players refuses two strangers nobody approved at A1: refusal 22, no A2, nothing kept", () -> {
+      SealedRelay relay = new SealedRelay(CONTROL, PORTS, REGION, PASS_KEY, KEYS, TestApprovals.of(id -> false), SeededRandom.of(5),
+          ScriptedRandom.seeded(6), new RelayCore.Limits(), new SealedRelay.Limits(), NOW);
+
+      for (int seed = 70; seed <= 71; seed++) {
+        Begun begun = begin(relay, "10.0.0." + seed, 5000, stranger(seed), seed, NOW);
+        same(sendAll(relay, "10.0.0." + seed, 5000, begun.a1(), NOW).size(), 0, "stranger " + seed + "'s A1: no A2, and no answer at all");
+      }
+
+      same(relay.counts.refused[22], 2L, "refusal 22, once for each");
+      same(relay.counts.finished, 0L, "and no handshake finished");
+    });
+
+    test("an open relay takes two strangers nobody approved, and the one hosts a game the other joins: no access code, no approval", () -> {
+      SealedRelay relay = new SealedRelay(CONTROL, PORTS, REGION, PASS_KEY, KEYS, new OpenApprovals(), SeededRandom.of(5),
+          ScriptedRandom.seeded(6), new RelayCore.Limits(), new SealedRelay.Limits(), NOW);
+      Player host = new Player("10.0.0.72", 5000, handshakeAs(relay, "10.0.0.72", 5000, stranger(72), 72, NOW));
+      Player joiner = new Player("10.0.0.73", 6000, handshakeAs(relay, "10.0.0.73", 6000, stranger(73), 73, NOW));
+      same(relay.counts.finished, 2L, "both handshakes finished");
+      same(relay.counts.refused[22], 0L, "with no refusal 22");
+
+      Message hostOpened = host.hear(host.say(relay, Message.of(Type.HOST_OPEN), NOW).get(0), NOW);
+      same(hostOpened.type(), Type.HOST_OPENED, "the first stranger hosts: HOST_OPENED");
+      Message joinPort = joiner.hear(joiner.say(relay, Message.of(Type.JOIN).code(hostOpened.code()), NOW).get(0), NOW);
+      same(joinPort.type(), Type.JOIN_PORT, "the second joins it: JOIN_PORT");
+      int slot = joinPort.port();
+      List<Out> told = joiner.say(relay, slot, 6001, Message.of(Type.JOINER_HELLO).secret(joinPort.secret()), NOW);
+      same(host.hear(told.get(0), NOW).type(), Type.NEW_JOINER, "the joiner's hello: the host is told");
+      List<Out> ready = host.say(relay, slot, 5001, Message.of(Type.HOST_HELLO).secret(hostOpened.secret()).port(slot), NOW);
+      same(joiner.hear(ready.get(0), NOW).type(), Type.READY, "the host's hello: READY, to the joiner");
+      List<Out> up = relay.receive(slot, "10.0.0.73", 6001, gamePacket(1), NOW);
+      ok(up.size() == 1 && up.get(0).address().equals("10.0.0.72"), "and the games' own sealed packets go through, joiner to host");
+    });
   }
 }

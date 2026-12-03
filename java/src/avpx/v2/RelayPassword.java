@@ -108,23 +108,26 @@ public final class RelayPassword {
   }
 
   // Whether two typings of a password are the same (the tool asks twice): compared in the same time whatever they hold (CODING-STANDARD
-  // rule 11), as bytes of ASCII
+  // rule 11), every character whole: its two bytes, so two characters a byte would make one (a 't' and one 256 further on) differ
   public static boolean sameTyping(char[] a, char[] b) {
-    byte[] x = new byte[a.length];
-    byte[] y = new byte[b.length];
-
-    for (int i = 0; i < a.length; i++) {
-      x[i] = (byte) a[i];
-    }
-
-    for (int i = 0; i < b.length; i++) {
-      y[i] = (byte) b[i];
-    }
-
+    byte[] x = charBytes(a);
+    byte[] y = charBytes(b);
     boolean same = MessageDigest.isEqual(x, y);
     Arrays.fill(x, (byte) 0);
     Arrays.fill(y, (byte) 0);
     return same;
+  }
+
+  // Each character as its two bytes, the high one first
+  private static byte[] charBytes(char[] typed) {
+    byte[] out = new byte[2 * typed.length];
+
+    for (int i = 0; i < typed.length; i++) {
+      out[2 * i] = (byte) (typed[i] >> 8);
+      out[2 * i + 1] = (byte) typed[i];
+    }
+
+    return out;
   }
 
   // What the tool prints for settings.json: the field Settings.java reads, the hex in small letters

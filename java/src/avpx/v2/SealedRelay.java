@@ -720,21 +720,23 @@ public final class SealedRelay implements Relay {
   // turn costs one HMAC a player held, however many aliases came. (Made again for each alias, against each session, a ban list at its
   // bound would have held the relay's one thread for minutes: 10,000 aliases times 10,000 sessions. A review's finding, 2026-12-03.)
   void takeRevokes() {
+    Map<String, String> playerOfAlias = null;
+
     for (String who : approvals.takeRevoked()) {
       if (!Alias.isAlias(who)) {
         revoke(who);
         continue;
       }
 
-      for (Session s : new ArrayList<>(sessions.values())) {
-        if (who.equals(approvals.aliasOf(s.player))) {
-          revoke(s.player);
-        }
+      if (playerOfAlias == null) {
+        playerOfAlias = aliasesHeld();
       }
-    }
 
-    if (sessions.isEmpty() && aliasesHeld().isEmpty()) {
-      return;
+      String player = playerOfAlias.get(who);
+
+      if (player != null) {
+        revoke(player);
+      }
     }
   }
 

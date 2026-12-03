@@ -709,7 +709,7 @@ Each refusal is dropped and counted. The relay answers none of them. The game sh
 | A handshake waiting for A3 | 10 s (as long as its A2 is kept); counts as a session in the two rows below |
 | Sessions, in all | 10,000 |
 | Sessions, one address | 64 |
-| Sessions, one network | 256 (added 2026-12-02, for an open relay: a rented block of 256 addresses gets four homes' worth) |
+| Sessions, one network | 256 (added 2026-12-02, for an open relay: a rented block of 256 addresses gets four homes' worth). A carrier's pool of shared addresses often sits in one /24 too, so its players share these, as they share an address's |
 | Sessions, one key | 8, from anywhere, counted once A1's reading proves the key (added 2026-12-02) |
 | A session nothing holds | 60 s after the last message that opened under it (section 7 says what holds one); and one nothing has held 15 s after A3 ends then, whatever it sends (added 2026-12-02) |
 | A key named in the log | only by its alias on that server (HMAC-SHA-384 of the id with the server's own aliasKey, 16 bytes), only for a cap a fair player doesn't trip (sessions of one key), each cap and alias once, at most 20 a minute (added 2026-12-02) |

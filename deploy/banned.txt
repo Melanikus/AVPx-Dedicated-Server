@@ -1,0 +1,21 @@
+# THE BAN LIST of an open AVPx relay: the players' keys this server refuses (java/src/avpx/access/BanList.java says it all).
+#
+# Used only when /etc/avpx/settings.json says "access": "open" and "banList": "/var/lib/avpx/banned.txt". An open relay takes any
+# player's key by itself, with no request and no approval; this file is how a key is turned away again.
+#
+# ONE KEY A LINE: the player's whole id, 96 hex digits in small letters (the SHA-384 of their two public keys), or the alias the log
+# names a key by when it trips a cap ("alias-" and 32 hex digits, made with this server's own aliasKey: it means nothing on another
+# server). Then, if you like, a # and a comment for yourself: who, when, why. The server never reads a comment. For example (made up,
+# not anyone's):
+#
+#   0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef   # who, when, why
+#   alias-0123456789abcdef0123456789abcdef   # the cap on sessions of one key, 2026-12-02
+#
+# EDIT IT AS THE SERVER'S OWN USER, so it stays the server's with rights for nobody else (0600), as the server checks:
+#
+#   sudo -u avpx nano /var/lib/avpx/banned.txt
+#
+# The server looks at it about once a second and reads it again when it changes: a new ban ends that player's games within a second
+# or two, and the log says how many keys it read. A line that isn't a key is skipped and named in the log by its number. A file over 1 MB or 10,000
+# keys, or one that's gone or can't be read, is not taken: the last good list stays in force, so a mistake never lets every banned
+# key back in at once. To take every ban away, leave this file with no keys in it.

@@ -1,0 +1,448 @@
+# The Java server's checks (java/): its tests, the same jar from the same code, and CodeQL. Written 2026-11-08 by Melanikus for AVPx
+# Dedicated Server.
+#
+# Every check here fails the change if it fails (GATES.md). Every action is pinned to a full commit hash, with its version in a comment
+# (CODING-STANDARD.md rule 7), and the JDK is fetched and checked by java/tools/get-jdk.sh, never by an action.
+name: Java
+
+on:
+  pull_request:
+  push:
+    branches: [main, java]
+  # So a run can be started again by hand, by someone with write access to the repository
+  workflow_dispatch:
+
+# Nothing here may write to the repository. CodeQL alone may write its findings, in its own job.
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    name: Java tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # get-jdk.sh must use nothing from the user's home: the deploy runs it as a user with none (avpx-build, ProtectHome). So here it runs
+      # with a home whose .curlrc sends every download to a proxy that isn't there, and whose gpg.conf has an option gpg refuses: if it
+      # read either, it would fail. First, the trap is shown to trap: plain curl and plain gpg, which do read the home, fail in it.
+      - name: The pinned JDK, checked by its signature, its sha256 and its version before it runs, using nothing from the home folder
+        run: |
+          trapped="$RUNNER_TEMP/trapped-home"
+          mkdir -p "$trapped/.gnupg"
+          chmod 700 "$trapped/.gnupg"
+          printf 'proxy = "http://127.0.0.1:9"\n' > "$trapped/.curlrc"
+          printf 'no-such-gpg-option\n' > "$trapped/.gnupg/gpg.conf"
+          if HOME="$trapped" curl --silent --max-time 20 --output /dev/null https://github.com; then echo "the .curlrc trap doesn't trap"; exit 1; fi
+          if HOME="$trapped" gpg --batch --list-keys > /dev/null 2>&1; then echo "the gpg.conf trap doesn't trap"; exit 1; fi
+          HOME="$trapped" sh java/tools/get-jdk.sh "$RUNNER_TEMP/jdk"
+          echo "JAVA_HOME=$RUNNER_TEMP/jdk" >> "$GITHUB_ENV"
+
+      # A gate never passes for want of its tool (the owner's "built to outlive us", 2026-11-09: one day these downloads will be gone).
+      # So with every download sent to a proxy that isn't there, get-jdk.sh must fail, saying it's unreachable in the words every gate
+      # uses (TAKING-OVER.md), and leave no JDK behind.
+      - name: With nothing reachable, get-jdk.sh fails and leaves nothing, never passing for want of the JDK
+        run: |
+          dead=http://127.0.0.1:9
+          if https_proxy=$dead HTTPS_PROXY=$dead sh java/tools/get-jdk.sh "$RUNNER_TEMP/no-jdk" > "$RUNNER_TEMP/no-jdk.out" 2>&1; then
+            cat "$RUNNER_TEMP/no-jdk.out"; echo "get-jdk.sh passed with nothing reachable"; exit 1
+          fi
+          cat "$RUNNER_TEMP/no-jdk.out"
+          grep -qF 'is unreachable: replace it with an equivalent, see TAKING-OVER.md' "$RUNNER_TEMP/no-jdk.out" \
+            || { echo "get-jdk.sh failed without saying what was unreachable"; exit 1; }
+          test ! -e "$RUNNER_TEMP/no-jdk" || { echo "get-jdk.sh left a JDK folder behind after failing"; exit 1; }
+          echo "get-jdk.sh failed, as it must, said why, and left nothing"
+
+      # The live tests open sockets on 127.0.0.1 only, and must all run here: with AVPX_LIVE=1 a live test that doesn't run fails
+      - name: Build, and run every test, the live ones too
+        env:
+          AVPX_LIVE: '1'
+        run: sh java/build.sh
+
+      # The deploy builds the jars again on the server's machine and needs the very same bytes, so this builds a copy in another folder on
+      # another filesystem (/dev/shm, held in memory, which lists folders in another order than the runner's disk) and compares
+      - name: The same code makes the same jars, byte for byte, on another filesystem too
+        run: |
+          first=$(cd java/build && sha256sum avpx-server.jar avpx-smoke.jar)
+          copy=/dev/shm/avpx-same-jars
+          rm -rf "$copy"
+          mkdir -p "$copy"
+          cp -R java test-vectors deploy "$copy/"
+          rm -rf "$copy/java/build"
+          sh "$copy/java/build.sh" > /dev/null
+          second=$(cd "$copy/java/build" && sha256sum avpx-server.jar avpx-smoke.jar)
+          echo "built here:"
+          echo "$first"
+          echo "built again on /dev/shm:"
+          echo "$second"
+          test "$first" = "$second"
+
+      # CODING-STANDARD.md's rules, every one CheckStandard checks, over the whole repository: run from its top folder
+      - name: The Java standard
+        run: '"$JAVA_HOME/bin/java" -cp java/build/tools avpx.tools.CheckStandard'
+
+  # The pinned JDK is the one thing from outside the Java version uses, so it must be the newest of its line: when Adoptium has a newer
+  # Temurin 25, this fails until get-jdk.sh's pin moves to it (GATES.md)
+  jdk-current:
+    name: The JDK is the newest Temurin 25
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: The pin against Adoptium's newest GA release
+        run: |
+          set -o pipefail
+          pinned="jdk-$(sed -n "s/^JDK_RELEASE='\(.*\)'$/\1/p" java/tools/get-jdk.sh)"
+          newest=$(curl --fail --silent --show-error --proto '=https' --tlsv1.2 \
+            'https://api.adoptium.net/v3/assets/latest/25/hotspot?architecture=x64&image_type=jdk&os=linux&vendor=eclipse' \
+            | jq -r '.[0].release_name') || { echo "Adoptium's API is unreachable: replace it with an equivalent, see TAKING-OVER.md (the pin couldn't be checked, so this fails rather than passing unchecked)"; exit 1; }
+          echo "pinned $pinned, Adoptium's newest $newest"
+          test "$pinned" = "$newest"
+
+  # The smoke test (java/tools/Smoke.java, 38 checks from outside the process, the game's way) against the running server, with a
+  # certificate and settings of its own. Before the Node version was taken out, the java branch's runs of this job ran the same 38
+  # checks against the Node server too, to show the two spoke the same wire (this merged only once they had).
+  smoke:
+    name: Smoke test, 38 checks, against the running server
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: The pinned JDK, checked as above
+        run: |
+          sh java/tools/get-jdk.sh "$RUNNER_TEMP/jdk"
+          echo "JAVA_HOME=$RUNNER_TEMP/jdk" >> "$GITHUB_ENV"
+
+      - name: Build
+        run: sh java/build.sh
+
+      # One certificate for localhost and 127.0.0.1, made for this run and thrown away with it (the key in PKCS#8 form, OpenSSL 3's
+      # own), and the settings both servers read: the list on 8443 and the relay on 127.0.0.1 only, as Smoke.java expects
+      - name: A throwaway certificate, and the settings
+        run: |
+          dir="$RUNNER_TEMP/smoke"
+          mkdir -p "$dir"
+          openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 2 -subj "/CN=localhost" \
+            -addext "subjectAltName=DNS:localhost,IP:127.0.0.1" -keyout "$dir/privkey.pem" -out "$dir/list-test.pem" 2> /dev/null
+          key=$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')
+          cat > "$dir/settings.json" <<EOF
+          {
+            "region": "virginia",
+            "passKey": "$key",
+            "relayAddress": "127.0.0.1",
+            "controlPort": 27500,
+            "relayPorts": "27501-27564",
+            "logFile": "$dir/server.log",
+            "list": {
+              "address": "127.0.0.1",
+              "port": 8443,
+              "certFile": "$dir/list-test.pem",
+              "keyFile": "$dir/privkey.pem",
+              "relays": [{ "region": "virginia", "host": "localhost", "port": 27500 }]
+            }
+          }
+          EOF
+          # The Java server reads its settings from /etc/avpx/settings.json and nowhere else
+          sudo install -d -m 0755 /etc/avpx
+          sudo install -m 0644 "$dir/settings.json" /etc/avpx/settings.json
+
+      - name: The Java server, and the 38 checks against it
+        run: |
+          cd "$RUNNER_TEMP/smoke"
+          rm -f server.log
+          "$JAVA_HOME/bin/java" -jar "$GITHUB_WORKSPACE/java/build/avpx-server.jar" > java-server.out 2>&1 &
+          server=$!
+          status=0
+          "$JAVA_HOME/bin/java" -jar "$GITHUB_WORKSPACE/java/build/avpx-smoke.jar" || status=$?
+          kill "$server"
+          wait "$server" || true
+          echo "----- what the Java server wrote to its screen"
+          cat java-server.out
+          exit "$status"
+
+      # A relay-only machine (a later region's: its settings have no list) gets the relay's checks only, through --installed as the deploy's
+      # health check runs it. The run must pass every check that ran, and must say the list's didn't, so it never reads as a full pass.
+      - name: A relay-only Java server, and Smoke --installed against it
+        run: |
+          dir="$RUNNER_TEMP/smoke-relay-only"
+          mkdir -p "$dir"
+          key=$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')
+          printf '{ "region": "saopaulo", "passKey": "%s", "relayAddress": "127.0.0.1", "controlPort": 27500, "relayPorts": "27501-27564" }\n' \
+            "$key" > "$dir/settings.json"
+          sudo install -m 0644 "$dir/settings.json" /etc/avpx/settings.json
+          cd "$dir"
+          "$JAVA_HOME/bin/java" -jar "$GITHUB_WORKSPACE/java/build/avpx-server.jar" > server.out 2>&1 &
+          server=$!
+          status=0
+          "$JAVA_HOME/bin/java" -jar "$GITHUB_WORKSPACE/java/build/avpx-smoke.jar" --installed > smoke.out 2>&1 || status=$?
+          kill "$server"
+          wait "$server" || true
+          cat smoke.out
+          echo "----- what the relay-only server wrote to its screen"
+          cat server.out
+          grep -q '^NOT RUN  the list' smoke.out || { echo "the relay-only run didn't say the list's checks were left out"; exit 1; }
+          exit "$status"
+
+      # A relay bound to ANOTHER of the machine's own addresses, as a machine behind a provider's reserved address binds its relay to the
+      # anchor address so that its answers leave from it (deploy/README.md): Smoke --installed must reach the relay there, and take answers
+      # only from there. All of 127.0.0.0/8 is this machine's on Linux, so 127.0.0.2 stands in for the anchor. And a relayAddress that
+      # isn't one of this machine's is refused by Smoke in words, with nothing sent anywhere.
+      - name: A relay on another of the machine's addresses, and Smoke --installed reaching it there
+        run: |
+          dir="$RUNNER_TEMP/smoke-other-address"
+          mkdir -p "$dir"
+          key=$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')
+          printf '{ "region": "saopaulo", "passKey": "%s", "relayAddress": "127.0.0.2", "controlPort": 27500, "relayPorts": "27501-27564" }\n' \
+            "$key" > "$dir/settings.json"
+          sudo install -m 0644 "$dir/settings.json" /etc/avpx/settings.json
+          cd "$dir"
+          "$JAVA_HOME/bin/java" -jar "$GITHUB_WORKSPACE/java/build/avpx-server.jar" > server.out 2>&1 &
+          server=$!
+          status=0
+          "$JAVA_HOME/bin/java" -jar "$GITHUB_WORKSPACE/java/build/avpx-smoke.jar" --installed > smoke.out 2>&1 || status=$?
+          kill "$server"
+          wait "$server" || true
+          cat smoke.out
+          echo "----- what the server wrote to its screen"
+          cat server.out
+          grep -q 'the relay at 127.0.0.2' smoke.out || { echo "Smoke didn't say it reached the relay at 127.0.0.2"; exit 1; }
+          [ "$status" -eq 0 ] || exit "$status"
+
+          printf '{ "region": "saopaulo", "passKey": "%s", "relayAddress": "192.0.2.1", "controlPort": 27500, "relayPorts": "27501-27564" }\n' \
+            "$key" > "$dir/elsewhere.json"
+          sudo install -m 0644 "$dir/elsewhere.json" /etc/avpx/settings.json
+          status=0
+          "$JAVA_HOME/bin/java" -jar "$GITHUB_WORKSPACE/java/build/avpx-smoke.jar" --installed > elsewhere.out 2>&1 || status=$?
+          cat elsewhere.out
+          [ "$status" -ne 0 ] && grep -q "isn't one of this machine's own addresses" elsewhere.out ||
+            { echo "a relayAddress that isn't this machine's wasn't refused in words"; exit 1; }
+
+      # A version 2 relay and its list on one machine ("protocol": 2 with "access": "approved": approved players only, legacy since
+      # 2026-12-02, when an open relay became the default; the next step has one), its static keys made fresh by MakeRelayKeys
+      # (from the smoke jar, as on a deployed machine), and Smoke --installed against it as the deploy will run it. The way in is the real
+      # one, end to end (PO's ruling, 2026-11-09):
+      #   1. Smoke makes two fresh players, here, gone with the runner: only their fingerprints are printed, never their keys;
+      #   2. it sends their two access requests to the list, as the game's page does;
+      #   3. this step approves them as the owner's own tools do: a decisions file in the access folder, this user's own, 0600, its
+      #      lines then "end 2" (AccessStore.java), written under another name and linked into place with ln, which never replaces a file
+      #      there, then the draft removed. The server reads it as hostile input like any other. Then requests.json must show both
+      #      approved: a file the server refused is deleted too, so "it's gone" alone would pass whatever happened to it;
+      #   4. Smoke then checks a player nobody approved gets nothing, SmokeV2's pin to crypto-v2.json, and plays a whole game, sealed.
+      # Nothing here approves anyone on any real server: no tool for that is in this repository (the owner's rule).
+      - name: A version 2 Java relay and list that approves players (legacy); access asked, approved by a decisions file, then Smoke --installed
+        run: |
+          dir="$RUNNER_TEMP/smoke-v2"
+          mkdir -p "$dir"
+          # The access store's folder, as systemd's StateDirectory makes /var/lib/avpx on a deployed machine: this user's own, 0700
+          access="$RUNNER_TEMP/smoke-v2-access"
+          mkdir -m 0700 "$access"
+          openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 2 -subj "/CN=localhost" \
+            -addext "subjectAltName=DNS:localhost,IP:127.0.0.1" -keyout "$dir/privkey.pem" -out "$dir/list-v2.pem" 2> /dev/null
+          key=$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')
+          # MakeRelayKeys' output holds the relay's secret: kept this user's only, for as long as it takes to read the keys and the ID
+          (umask 077 && "$JAVA_HOME/bin/java" -cp "$GITHUB_WORKSPACE/java/build/avpx-smoke.jar" avpx.tools.MakeRelayKeys > "$dir/made.txt")
+          keys=$(sed -n '/^"staticKeys": {$/,/^}$/p' "$dir/made.txt")
+          relay_id=$(sed -n '/^ID: /{n;p;}' "$dir/made.txt")
+          rm -f "$dir/made.txt"
+          echo "$relay_id" | grep -q '^[0-9a-f]\{96\}$' || { echo "MakeRelayKeys didn't print a 96-digit ID"; exit 1; }
+          # The servers.cfg fingerprint (CRYPTO.md 12.2), worked out by openssl and sha256sum, not by our code: SHA-256 of the 23 letters
+          # "AVPx servers.cfg line 1", a zero byte, the DER of the list certificate's public key (SubjectPublicKeyInfo), and the relay's
+          # 48-byte id, from MakeRelayKeys' 96 digits (bash's printf turns each \xHH into its byte)
+          fingerprint=$( { printf 'AVPx servers.cfg line 1\0'; openssl x509 -in "$dir/list-v2.pem" -pubkey -noout | openssl pkey -pubin -outform DER;
+            printf "$(printf '%s' "$relay_id" | sed 's/../\\x&/g')"; } | sha256sum | cut -d' ' -f1)
+          echo "$fingerprint" | grep -q '^[0-9a-f]\{64\}$' || { echo "the fingerprint wasn't worked out"; exit 1; }
+          printf '{ "region": "saopaulo", "passKey": "%s", "relayAddress": "127.0.0.1", "controlPort": 27500, "relayPorts": "27501-27564",\n  "protocol": 2, "access": "approved", "accessFolder": "%s",\n  "list": { "address": "127.0.0.1", "port": 8443, "certFile": "%s", "keyFile": "%s",\n    "relays": [{ "region": "saopaulo", "host": "localhost", "port": 27500 }] },\n%s\n}\n' \
+            "$key" "$access" "$dir/list-v2.pem" "$dir/privkey.pem" "$keys" > "$dir/settings.json"
+          sudo install -m 0644 "$dir/settings.json" /etc/avpx/settings.json
+          cd "$dir"
+          smoke() { "$JAVA_HOME/bin/java" -jar "$GITHUB_WORKSPACE/java/build/avpx-smoke.jar" "$@"; }
+          smoke --make-identities "$dir/identities" > fingerprints.txt
+          host=$(sed -n 's/^host \([0-9a-f]\{32\}\) .*$/\1/p' fingerprints.txt)
+          joiner=$(sed -n 's/^joiner \([0-9a-f]\{32\}\) .*$/\1/p' fingerprints.txt)
+          test -n "$host" && test -n "$joiner" || { echo "--make-identities didn't print two fingerprints"; exit 1; }
+          "$JAVA_HOME/bin/java" -jar "$GITHUB_WORKSPACE/java/build/avpx-server.jar" > server.out 2>&1 &
+          server=$!
+          status=0
+          smoke --installed --request-access "$dir/identities" > request.out 2>&1 || status=$?
+          (umask 077 && printf '%s approved\n%s approved\nend 2\n' "$host" "$joiner" > "$access/.decisions.ci")
+          ln "$access/.decisions.ci" "$access/decisions.$(date +%s%N)" && rm "$access/.decisions.ci"
+          sleep 3
+          smoke --installed --identities "$dir/identities" > smoke.out 2>&1 || status=$?
+          # This machine's servers.cfg line (#175), for an address only printed, never reached (203.0.113.9 is TEST-NET-3)
+          smoke --installed --servers-line "CI test server" 203.0.113.9 > line.out 2> line.err || status=$?
+          kill "$server"
+          wait "$server" || true
+          rm -f "$dir/identities"
+          cat request.out smoke.out
+          echo "----- what the version 2 server wrote to its screen"
+          cat server.out
+          grep -q "^PASS  the host's access request" request.out || { echo "the host's access request wasn't taken"; exit 1; }
+          grep -q "^PASS  the joiner's access request" request.out || { echo "the joiner's access request wasn't taken"; exit 1; }
+          if ls "$access"/decisions.* > /dev/null 2>&1; then echo "the decisions file wasn't taken in"; exit 1; fi
+          for fp in "$host" "$joiner"; do
+            grep -q "\"fp\":\"$fp\",[^}]*\"state\":\"approved\"" "$access/requests.json" || { echo "the decisions file was refused, not taken"; exit 1; }
+          done
+          cat line.out line.err
+          # Smoke's note on where it reaches the relay is for a person, on the error stream: the output is only the lines a stranger adds to
+          # servers.cfg, where any other line would be refused (added 2026-12-03)
+          grep -q '^the relay at ' line.err || { echo "Smoke's note on where it reaches the relay isn't on the error stream"; exit 1; }
+          if grep -q '^the relay at ' line.out; then echo "Smoke's note on where it reaches the relay is in the servers line's output"; exit 1; fi
+          test "$(wc -l < line.out)" -eq 2 || { echo "the servers line run didn't print exactly two lines"; exit 1; }
+          sed -n 1p line.out | grep -q '^# CI test server: AVPx Dedicated Server ' || { echo "the servers line has no # line before it"; exit 1; }
+          # The owner's short line (2026-11-10): the address, with both ports as this list isn't on 443, the fingerprint, the name
+          printf '203.0.113.9:8443:27500  %s  CI test server\n' "$fingerprint" > line.want
+          sed -n 2p line.out | cmp -s - line.want || { echo "the servers line isn't the address and ports, openssl's sum of both keys, and the name"; exit 1; }
+          # Each wrong name or address is refused: exit 1, nothing on the output, and only the reason on the error stream
+          for wrong in '#comment|203.0.113.9' ' padded|203.0.113.9' 'CI test server|0.0.0.0' 'CI test server|010.0.0.1' 'CI test server|example.com' \
+            'CI test server|224.0.0.1' 'CI test server|100.64.0.1' 'a name of thirty-two characters!|203.0.113.9' 'CI  test server|203.0.113.9'; do
+            if smoke --installed --servers-line "${wrong%|*}" "${wrong#*|}" > wrong.out 2> wrong.err; then
+              echo "a wrong name or address was taken: [$wrong]"; exit 1
+            fi
+            if [ -s wrong.out ] || ! grep -q '^servers line: ' wrong.err; then
+              echo "a wrong name or address wasn't refused with only its reason: [$wrong]"; exit 1
+            fi
+          done
+          grep -q '^PASS  GET /v1/relay-keys for ' smoke.out || { echo "the list's relay keys weren't this relay's own"; exit 1; }
+          grep -q '^relay [a-z0-9-]* ID [0-9a-f]\{96\}$' smoke.out || { echo "the run didn't print the relay's id"; exit 1; }
+          grep -q '^PASS  the pin' smoke.out || { echo "the version 2 run didn't pass its pin to crypto-v2.json"; exit 1; }
+          grep -q '^PASS  handshake A for a player nobody approved' smoke.out || { echo "an unapproved player wasn't refused"; exit 1; }
+          grep -q '^PASS  handshake A for the joiner' smoke.out || { echo "the approved players' handshakes didn't pass"; exit 1; }
+          grep -q '^NOT RUN  the list' smoke.out || { echo "the version 2 run didn't say which list checks were left out"; exit 1; }
+          exit "$status"
+
+      # An open version 2 relay (the default since 2026-12-02: any player's key its ban list doesn't name), relay-only, with its alias
+      # secret made here and its ban list as the deploy puts one (in a folder this user's own, 0700; the file 0600, from deploy/banned.txt),
+      # and Smoke --installed against it exactly as the deploy's health check runs it: no identities file and no approval. A player nobody
+      # approved must FINISH handshake A here, and the whole game is played by two players Smoke makes there and then.
+      - name: An open version 2 Java relay, and Smoke --installed against it as the deploy's health check runs it
+        run: |
+          dir="$RUNNER_TEMP/smoke-open"
+          mkdir -p "$dir"
+          state="$RUNNER_TEMP/smoke-open-state"
+          mkdir -m 0700 "$state"
+          install -m 0600 deploy/banned.txt "$state/banned.txt"
+          key=$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')
+          alias=$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')
+          # MakeRelayKeys' output holds the relay's secret: kept this user's only, for as long as it takes to read the keys
+          (umask 077 && "$JAVA_HOME/bin/java" -cp "$GITHUB_WORKSPACE/java/build/avpx-smoke.jar" avpx.tools.MakeRelayKeys > "$dir/made.txt")
+          keys=$(sed -n '/^"staticKeys": {$/,/^}$/p' "$dir/made.txt")
+          rm -f "$dir/made.txt"
+          printf '{ "region": "saopaulo", "passKey": "%s", "relayAddress": "127.0.0.1", "controlPort": 27500, "relayPorts": "27501-27564",\n  "protocol": 2, "aliasKey": "%s", "banList": "%s",\n%s\n}\n' \
+            "$key" "$alias" "$state/banned.txt" "$keys" > "$dir/settings.json"
+          sudo install -m 0644 "$dir/settings.json" /etc/avpx/settings.json
+          cd "$dir"
+          "$JAVA_HOME/bin/java" -jar "$GITHUB_WORKSPACE/java/build/avpx-server.jar" > server.out 2>&1 &
+          server=$!
+          status=0
+          "$JAVA_HOME/bin/java" -jar "$GITHUB_WORKSPACE/java/build/avpx-smoke.jar" --installed > smoke.out 2>&1 || status=$?
+          kill "$server"
+          wait "$server" || true
+          cat smoke.out
+          echo "----- what the open server wrote to its screen"
+          cat server.out
+          grep -q '^PASS  the pin' smoke.out || { echo "the open run didn't pass its pin to crypto-v2.json"; exit 1; }
+          grep -q '^PASS  handshake A for a player nobody approved, on an open relay' smoke.out || { echo "the open relay didn't take a player nobody approved"; exit 1; }
+          grep -q '^PASS  both hellos, sealed, and a sealed READY' smoke.out || { echo "the whole game didn't go through the open relay"; exit 1; }
+          if grep -q '^FAIL' smoke.out; then echo "a check failed"; exit 1; fi
+          grep -q 'open to any player' server.out || { echo "the server didn't say it's open"; exit 1; }
+          grep -q 'ban list: read, 0 keys banned' server.out || { echo "the server didn't read its ban list"; exit 1; }
+          exit "$status"
+
+  # The rows in shares, side by side: at 220 rows one job no longer fit its 45 minutes, and a cancelled job proves no row
+  # (java/tools/Takeouts.java, "WHY SHARES"). Each share runs the rows whose number, divided by how many shares there are, leaves its own
+  # place. Both numbers are GitHub's own (strategy.job-index and strategy.job-total), never the list below, which only says how many.
+  # Twelve since 2026-11-09: at six, four of the shares ran past 30 minutes and were cancelled (039bc56's run). Twelve, of about 20 rows
+  # each, with 45 minutes for each, leave room as rows are added; GitHub runs up to 20 of a public repository's jobs at once.
+  takeouts-shares:
+    name: Java take-outs, share ${{ strategy.job-index }} of ${{ strategy.job-total }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        share: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: The pinned JDK, checked as above
+        run: |
+          sh java/tools/get-jdk.sh "$RUNNER_TEMP/jdk"
+          echo "JAVA_HOME=$RUNNER_TEMP/jdk" >> "$GITHUB_ENV"
+
+      # Each row of java/tools/takeouts.txt breaks one thing in a copy, and its check must fail: proof the checks can fail
+      - name: Every take-out row in this share is noticed
+        env:
+          SHARE: ${{ strategy.job-index }}/${{ strategy.job-total }}
+        run: |
+          sh java/build.sh
+          "$JAVA_HOME/bin/java" -cp java/build/tools avpx.tools.Takeouts --shard "$SHARE"
+
+  # The one check branch protection asks for, by this name: green only when every share ran to the end and passed. A share cancelled or
+  # skipped is red here, so no row is ever taken as proved when it didn't run.
+  takeouts:
+    name: Java take-outs
+    needs: takeouts-shares
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Every share ran, and every row in it was noticed
+        env:
+          RESULT: ${{ needs.takeouts-shares.result }}
+        run: |
+          echo "the shares: $RESULT"
+          test "$RESULT" = success
+
+  codeql:
+    name: CodeQL (Java)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The checker of CodeQL's results first, against results files made up for it: every way CodeQL could fail to run or to read must
+      # fail the check, saying why, and broken copies of the checker must each be noticed
+      - name: The CodeQL checker fails whenever it must
+        run: sh java/tools/test-check-codeql.sh
+
+      - name: The pinned JDK, checked as above
+        run: |
+          sh java/tools/get-jdk.sh "$RUNNER_TEMP/jdk"
+          echo "JAVA_HOME=$RUNNER_TEMP/jdk" >> "$GITHUB_ENV"
+
+      - uses: github/codeql-action/init@1fc58d04a4d4374f921bdac573c3811c240f9c26 # v4.39.2
+        with:
+          languages: java-kotlin
+          build-mode: manual
+          queries: security-and-quality
+
+      # CodeQL reads the code as javac compiles it: build.sh compiles every .java file in java/, the server's and the tests'
+      - name: Build, so CodeQL sees every file compiled
+        run: sh java/build.sh
+
+      - uses: github/codeql-action/analyze@1fc58d04a4d4374f921bdac573c3811c240f9c26 # v4.39.2
+        with:
+          category: java
+          output: ${{ runner.temp }}/codeql
+
+      # The verdict, from CodeQL's own results file (java/tools/check-codeql.sh): any finding at any severity fails the check (GATES.md),
+      # each one written out so this log alone says what to fix; so does any tracked .java file CodeQL didn't read, a blind spot; and so
+      # does no results file at all, so CodeQL that couldn't be fetched or couldn't run never passes for want of results.
+      - name: No findings at all, and CodeQL read every Java file
+        run: sh java/tools/check-codeql.sh "$RUNNER_TEMP/codeql"

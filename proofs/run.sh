@@ -6,11 +6,15 @@
 # pqxx run, each checked by ProVerif itself (secrets, below). Round 6, the same night: one variant to a group, so each runs on a machine
 # of its own; a memory cap; an authentication query alone without phase 1; pqnk's secrecy assumptions; and ProVerif's own line for each
 # assumption, shown and required.
+# Modified 2026-12-02 by Melanikus (Frost): the open relay's two models (CRYPTO.md section 14): pqik-open.pv, handshake A on a relay that
+# takes any key its ban list doesn't name, with the password as a weak secret (its group pqik-open-w), and alias.pv, the per-server
+# alias, an equivalence; and their positive controls that aren't a broken half ("unbanned", "linked", below).
 #
 #   sh proofs/run.sh [group]   needs proverif and timeout on the PATH (GitHub's "Proofs" check installs ProVerif); exits 0 only if every
 #                              answer is the one written below. A group is one variant of one query: pqnk-as-written, pqik-q2-dh-broken,
-#                              pqxx-q4-both-broken and so on (--groups lists them). pqnk, pqik-q1 to pqik-q3 or pqxx-q1 to pqxx-q4 do all
-#                              four variants of that query; with none, every group, one after another.
+#                              pqxx-q4-both-broken and so on (--groups lists them). pqnk, pqik-q1 to pqik-q3, pqxx-q1 to pqxx-q4,
+#                              pqik-open-q1 to pqik-open-q5, pqik-open-w or alias do every variant of that query; with none, every group,
+#                              one after another.
 #
 # EVERY QUERY STAYS. A query that isn't proved yet keeps its answer here and fails, so the check stays red until every one is proved
 # (Tao 1: a blind spot fails the gate). Splitting the queries changes nothing in the analysis: ProVerif builds its clauses afresh for
@@ -41,6 +45,14 @@
 #   kem-broken     the same for ML-KEM                                                  every query true: ECDH alone holds them
 #   both-broken    the attacker is given both                                           every query false: so the model isn't
 #                                                                                       trivially true, and the hybrid is what protects
+#                                                                                       (pqik-open's ban queries, 4 and 5, are the
+#                                                                                       relay's own check, true in every variant; its
+#                                                                                       weak secret, an equivalence, "cannot be proved",
+#                                                                                       as ProVerif never says an equivalence is false)
+# And two more, each the positive control of a query no broken half touches (added 2026-12-02):
+#   unbanned       pqik-open with its ban lines (BAN) taken out                         queries 4 and 5 false: the banned keys are taken
+#   linked         alias.pv with server 1's alias secret given away (LINKED)            "cannot be proved": its alias is then matched
+# alias.pv has no ECDH or ML-KEM, so it has no broken halves: as written and linked only.
 # A broken half is broken entirely, in every model (pqnk and pqxx since 2026-11-10, as pqik was): with its static keys the attacker can
 # play that side, so with both broken every authentication query fails too, and is held to it.
 # A variant is made by switching on the lines marked LEAKDH or LEAKKEM. ProVerif writes one "RESULT ... is true." or "... is false." line
@@ -57,20 +69,26 @@ gib=${PROOFS_MEMORY_GIB:-14}
 # with exactly these many queries. So a model or a query added later, or a group dropped from the matrix, can't sit unproved while the
 # check stays green: each fails it until it's given its place here, its block below, and its place in the matrix. And a group that runs
 # nothing fails (at the end), so a group named here with no block can't pass either.
-queries='pqnk pqik-q1 pqik-q2 pqik-q3 pqxx-q1 pqxx-q2 pqxx-q3 pqxx-q4'
+queries='pqnk pqik-q1 pqik-q2 pqik-q3 pqxx-q1 pqxx-q2 pqxx-q3 pqxx-q4 pqik-open-q1 pqik-open-q2 pqik-open-q3 pqik-open-q4 pqik-open-q5 pqik-open-w'
 kinds='as-written dh-broken kem-broken both-broken'
 groups=''
 for q in $queries; do
   for k in $kinds; do groups="$groups $q-$k"; done
 done
+# The positive controls that aren't a broken half, and alias.pv, which has none (THE VARIANTS, above)
+groups="$groups pqik-open-q4-unbanned pqik-open-q5-unbanned alias-as-written alias-linked"
+queries="$queries alias"
 groups=${groups# }
 if [ "$group" = --groups ]; then echo "$groups"; exit 0; fi
 models=$(find "$here" -maxdepth 1 -name '*.pv' -exec basename {} \; | LC_ALL=C sort | tr '\n' ' ')
-if [ "$models" != 'pqik.pv pqnk.pv pqxx.pv ' ]; then echo "proofs: the models are $models, not pqik.pv pqnk.pv pqxx.pv: each needs its groups"; exit 1; fi
-for counted in pqnk:2 pqik:3 pqxx:4; do
+if [ "$models" != 'alias.pv pqik-open.pv pqik.pv pqnk.pv pqxx.pv ' ]; then echo "proofs: the models are $models, not alias.pv pqik-open.pv pqik.pv pqnk.pv pqxx.pv: each needs its groups"; exit 1; fi
+for counted in pqnk:2 pqik:3 pqxx:4 pqik-open:5 alias:0; do
   n=$(grep -c '^query ' "$here/${counted%%:*}.pv" || true)
   if [ "$n" != "${counted#*:}" ]; then echo "proofs: ${counted%%:*}.pv has $n queries, not ${counted#*:}: each needs its group"; exit 1; fi
 done
+# pqik-open's weak secret is a line of its own, switched on only in its group (pqik-open-w), and alias.pv's equivalence is its one choice
+if [ "$(grep -c '^(\*WEAK weaksecret pw\. WEAK\*)$' "$here/pqik-open.pv")" != 1 ]; then echo 'proofs: pqik-open.pv has no single weak secret line'; exit 1; fi
+if [ "$(grep -c 'choice\[' "$here/alias.pv")" != 1 ]; then echo 'proofs: alias.pv has no single choice'; exit 1; fi
 
 case "$minutes" in ''|*[!0-9]*) echo 'proofs: PROOFS_RUN_MINUTES is a whole number of minutes'; exit 2 ;; esac
 if [ "$minutes" -lt 1 ] || [ "$minutes" -gt 340 ]; then echo 'proofs: PROOFS_RUN_MINUTES is from 1 to 340'; exit 2; fi
@@ -108,7 +126,7 @@ secrets() {
   of=$1; kind=$2; later=$3
   case "$of" in
     pqnk) dhstatic='new sdh'; kemstatic='new skem'; ephemeral='new e|new ek|new r1|new re|new r2' ;;
-    pqik) dhstatic='new sdh|cdhHonest'; kemstatic='new skem|ckemHonest'; ephemeral='new e|new ek|new r1|new re|new r2|new r3' ;;
+    pqik|pqik-open) dhstatic='new sdh|cdhHonest'; kemstatic='new skem|ckemHonest'; ephemeral='new e|new ek|new r1|new re|new r2|new r3' ;;
     pqxx) dhstatic='new hdh|new jdh'; kemstatic='new hkem|new jkem'; ephemeral='new e|new ek|new r3|new he|new r2|new r4' ;;
     *) return 0 ;;
   esac
@@ -125,16 +143,18 @@ secrets() {
   IFS=$old_ifs
 }
 
-# One run: the model, the variant's name, the sed edits that make it (or nothing), which query (0 for every one), whether every name is
-# made with no arguments ("names": see pqik below), and the answers its queries must give, one word each ("true" or "false")
+# One run: the model, the variant's name, the sed edits that make it (or nothing), which query (0 for every one, w for pqik-open's weak
+# secret alone), whether every name is made with no arguments ("names": see pqik below), and the answers its queries must give, one word
+# each ("true", "false", or "unproved" for "cannot be proved")
 variant() {
   model=$1; name=$2; edits=$3; only=$4; names=$5; want=$6
-  # Its query's group (pqnk, or the model and query, as pqxx-q3), and whether this run is to do it
+  # Its query's group (pqnk, or the model and query, as pqxx-q3, or pqik-open-w), and whether this run is to do it. only is compared as
+  # text throughout, since it may be w.
   query=$model
-  if [ "$only" -ne 0 ]; then query="$model-q$only"; fi
+  if [ "$only" = w ]; then query="$model-w"; elif [ "$only" != 0 ]; then query="$model-q$only"; fi
   if [ "$group" != all ] && [ "$group" != "$query" ] && [ "$group" != "$query-$name" ]; then return 0; fi
   label="$model $name"
-  if [ "$only" -ne 0 ]; then label="$model q$only $name"; fi
+  if [ "$only" = w ]; then label="$model weak secret $name"; elif [ "$only" != 0 ]; then label="$model q$only $name"; fi
   if [ "$names" = yes ]; then label="$label, names"; fi
   file="$work/$model-q$only-$name.pv"
   if [ -n "$edits" ]; then sed "$edits" "$here/$model.pv" > "$file.whole"; else cp "$here/$model.pv" "$file.whole"; fi
@@ -148,29 +168,34 @@ variant() {
   fi
 
   # One query: a query starts at a line beginning "query " and ends at the line ending with its "."; every other one becomes a comment.
-  # Then exactly one must be left.
-  if [ "$only" -eq 0 ]; then
+  # Then exactly one must be left. For the weak secret alone (w), every query becomes a comment (ProVerif proves a weak secret as an
+  # equivalence, which it can't in a file that has a query), and its own line, switched on by the edits, must be there.
+  if [ "$only" = 0 ]; then
     mv "$file.whole" "$file"
   else
     if ! awk -v only="$only" '
       /^query / { n++; inside = 1 }
       { line = $0 }
-      inside && n != only { line = "(* " $0 " *)" }
+      inside && (only == "w" || n != only + 0) { line = "(* " $0 " *)" }
       inside && /\.[ \t]*$/ { inside = 0 }
       { print line }
-      END { if (n < only) exit 3 }
+      END { if (only != "w" && n < only + 0) exit 3 }
     ' "$file.whole" > "$file"; then
       echo "FAIL  $label: $model has no query $only"; failed=1; return 0
     fi
     left=$(grep -c '^query ' "$file" || true)
-    if [ "$left" -ne 1 ]; then echo "FAIL  $label: $left queries left, not 1"; failed=1; return 0; fi
+    if [ "$only" = w ]; then
+      if [ "$left" -ne 0 ]; then echo "FAIL  $label: $left queries left, not 0"; failed=1; return 0; fi
+      if [ "$(grep -c '^weaksecret pw\.' "$file")" -ne 1 ]; then echo "FAIL  $label: its weak secret line isn't switched on"; failed=1; return 0; fi
+    elif [ "$left" -ne 1 ]; then echo "FAIL  $label: $left queries left, not 1"; failed=1; return 0
+    fi
   fi
 
   # Phase 1 (PHASE 1, above): kept with a secrecy query ("query attacker(...)") or with every query; taken out when one authentication
   # query is asked alone. The model must have that line exactly once, and start no phase anywhere else ("phase N;", the instruction,
   # which the comments' words never are), or this would change something it can't see.
   later=' phase 0'
-  if [ "$only" -ne 0 ] && ! grep -q '^query attacker(' "$file"; then
+  if [ "$only" != 0 ] && ! grep -q '^query attacker(' "$file"; then
     if [ "$(grep -c '^  | (phase 1; out(c, (' "$file")" -ne 1 ]; then echo "FAIL  $label: no single phase-1 line to take out"; failed=1; return 0; fi
     if [ "$(grep -c 'phase [0-9][0-9]*;' "$file")" -ne 1 ]; then echo "FAIL  $label: a phase is started in more places than the one line"; failed=1; return 0; fi
     sed '/^  | (phase 1; out(c, (/d' "$file" > "$file.nophase"
@@ -179,8 +204,9 @@ variant() {
     label="$label, no phase 1"
   fi
 
-  # The secrecy assumptions this model and variant allow (secrets, above), just before the one "process" line
-  secrets "$model" "$name" "$later" > "$file.secrets"
+  # The secrecy assumptions this model and variant allow (secrets, above), just before the one "process" line. None for the weak secret:
+  # it's an equivalence, and ProVerif's manual promises secrecy assumptions' checks for queries, so none is leaned on there.
+  if [ "$only" = w ]; then : > "$file.secrets"; else secrets "$model" "$name" "$later" > "$file.secrets"; fi
   if [ -s "$file.secrets" ]; then
     if [ "$(grep -c '^process$' "$file")" -ne 1 ]; then echo "FAIL  $label: no single \"process\" line to put the secrecy assumptions before"; failed=1; return 0; fi
     awk -v extra="$file.secrets" '/^process$/ { while ((getline line < extra) > 0) print line } { print }' "$file" > "$file.assumed"
@@ -266,6 +292,36 @@ for q in 1 2 3 4; do
   variant pqxx kem-broken "$kem" "$q" no 'true'
   variant pqxx both-broken "$dh; $kem" "$q" no 'false'
 done
+
+# pqik-open (added 2026-12-02): handshake A on an open relay. 1 to 3 as pqik's (query 1 with names, as there), 4 and 5 the ban by key
+# and by alias, each with its own positive control (unbanned), and the password as a weak secret (w)
+unban='/(\*BAN\*)$/d'
+weak='s/(\*WEAK //; s/ WEAK\*)//'
+variant pqik-open as-written '' 1 yes 'true'
+variant pqik-open dh-broken "$dh" 1 yes 'true'
+variant pqik-open kem-broken "$kem" 1 yes 'true'
+variant pqik-open both-broken "$dh; $kem" 1 yes 'false'
+for q in 2 3; do
+  variant pqik-open as-written '' "$q" no 'true'
+  variant pqik-open dh-broken "$dh" "$q" no 'true'
+  variant pqik-open kem-broken "$kem" "$q" no 'true'
+  variant pqik-open both-broken "$dh; $kem" "$q" no 'false'
+done
+for q in 4 5; do
+  variant pqik-open as-written '' "$q" no 'true'
+  variant pqik-open dh-broken "$dh" "$q" no 'true'
+  variant pqik-open kem-broken "$kem" "$q" no 'true'
+  variant pqik-open both-broken "$dh; $kem" "$q" no 'true'
+  variant pqik-open unbanned "$unban" "$q" no 'false'
+done
+variant pqik-open as-written "$weak" w no 'true'
+variant pqik-open dh-broken "$weak; $dh" w no 'true'
+variant pqik-open kem-broken "$weak; $kem" w no 'true'
+variant pqik-open both-broken "$weak; $dh; $kem" w no 'unproved'
+
+# alias (added 2026-12-02): the per-server alias, an equivalence, and its positive control
+variant alias as-written '' 0 no 'true'
+variant alias linked 's/(\*LINKED //; s/ LINKED\*)//' 0 no 'unproved'
 
 if [ "$ran" -eq 0 ]; then echo 'proofs: nothing was run'; exit 1; fi
 if [ "$failed" -ne 0 ]; then echo 'proofs: some answers are not the ones they must be'; exit 1; fi

@@ -351,9 +351,9 @@ to the other: the relay to the game by A2, and the game to the relay by A3.
 **Who may come in: approval, or an open relay.** A version 2 relay either takes approved players only, as below, or is open (settings
 `"access": "open"`; the owner, 2026-12-02, RULINGS R-ACC-1): any player's key that its ban list doesn't name, by the key or by its
 per-server alias (R-SRV-14), with the caps section 17 lists for a relay anyone can reach. Handshake A is the same pqIK either way: an
-open relay only answers yes at check 2 below for any key not banned. **Open mode has no ProVerif model yet:** its pattern and its model
-(section 14) are a gate before any community release (R-GOAL-9). Until they're written here and proved, what this section and section
-14 prove holds for a relay that approves players, and open mode rests on the code's tests alone.
+open relay only answers yes at check 2 below for any key not banned. **Open mode's model is written but not yet proved:** its pattern
+is section 14's "An open relay", and its models are `proofs/pqik-open.pv` and `proofs/alias.pv`. Proving them is a gate before any
+community release (R-GOAL-9); until ProVerif has run them, open mode rests on the code's tests.
 - The relay keeps, for each approved player, their id and fingerprint (section 8) and the owner's note of who it is, and nothing
   else about them. They come from the access requests the owner approved (PROTOCOL.md,
   `POST /v1/access-requests`).
@@ -624,7 +624,7 @@ These are the keys nyc3 had that day. If its list key is ever made again, its li
 ## 14. The formal model
 
 - **Tool:** ProVerif 2.05 (INRIA). It's downloaded, so untrusted until reviewed (AVP Tao 1): the "Proofs" check builds it from INRIA's source, with that source's sha256 pinned, and runs it offline. It's never run on the user's PC.
-- **Where it lives:** `proofs/pqik.pv` (handshake A, as section 6 has it), `proofs/pqnk.pv` (handshake A as the code has it until pqIK lands; it goes in that change) and `proofs/pqxx.pv` (handshake B). An open server, taking players without approval, would need a pattern of its own, written in section 6 first, and a model of its own. `proofs/run.sh` runs each model, and the copies of it with one half of the hybrid broken, and checks every `RESULT` line against the answer it must give. `proofs/README.md` says how. `.github/workflows/proofs.yml` runs it on every change.
+- **Where it lives:** `proofs/pqik.pv` (handshake A, as section 6 has it), `proofs/pqnk.pv` (handshake A as the code has it until pqIK lands; it goes in that change), `proofs/pqxx.pv` (handshake B), and for an open relay (below) `proofs/pqik-open.pv` and `proofs/alias.pv`. `proofs/run.sh` runs each model, and the copies of it with one half of the hybrid broken, and checks every `RESULT` line against the answer it must give. `proofs/README.md` says how. `.github/workflows/proofs.yml` runs it on every change.
 - **What it models:**
   - both handshakes, message by message, as sections 6 and 8 write them, with the prologues of 5.1 points 4, 5 and 17;
   - ECDH as Diffie-Hellman equations, and ML-KEM as an ideal KEM (decapsulate of encapsulate gives the secret);
@@ -638,6 +638,13 @@ These are the keys nyc3 had that day. If its list key is ever made again, its li
   - counters, replay windows, epochs and fragments: the Java tests and the test vectors hold the code to those.
 - **Who:** I (Third) write the models; Primary reads them line by line against the Java code, and the fresh reviewer reads them against this file.
 - **The limit:** ProVerif proves the pattern, not our code. The code is held to the pattern by the test vectors (section 15) and the tests in section 13.
+
+**An open relay (added 2026-12-02; the owner's open servers, RULINGS R-ACC-1, R-SRV-14):**
+- **The pattern** is handshake A's pqIK, unchanged, message for message. What changes is the relay's one decision at A1's check 2 (section 6): instead of "is this an approved player's id", "does the ban list name this id, or its alias on this relay". Nothing else: A2's encapsulation to the player's static ML-KEM key, A3, the sealed channel and handshake B are the same. And after A3, on a relay with a password, the game's PASSWORD message (control message type 16, sealed like every other) carries the password, which the relay compares with its settings' salted PBKDF2-HMAC-SHA256 hash.
+- **`pqik-open.pv`** is pqik.pv with the approval taken out and the ban put in (by key, and by alias), and the password message. Its queries: pqik.pv's three, now against an attacker that finishes A1 to A3 with any keys it makes (which is what says a stranger can't pass for a player: no key of its own gets it taken as the honest player, query 3); a key banned by its key, and one banned by its alias, never taken (4 and 5); and the password as a weak secret: no offline test of a guess, from anything the attacker saw or did (6). Each with the broken halves as above; 4 and 5 hold in every variant, as the ban is the relay's own check, and their positive control takes the ban out.
+- **`alias.pv`** is the per-server alias alone: one equivalence, that a line of one server's log can't be matched to a player, or to another server's log, by anyone without that server's alias secret, though every id is public and the attacker holds the other server's secret. That's the owner's "no one can follow a player across servers". Its positive control gives the secret away.
+- **What it doesn't need a model of its own for, and why.** A stranger who can't pass for a host, and can't read another game: both are handshake B's (section 8), between the two games, end to end, and an open relay changes nothing in it. pqxx.pv's attacker already owns the whole network, relay included, and may run any number of sessions, so being let into a relay gives it nothing pqxx.pv didn't already give it: pqxx.pv's queries (the host's authentication to the joiner by the listing's fingerprint, and the secrecy of each way) are those proofs. Identity hiding (that a watcher can't tell which player a session is) stays argued, not proved, as for pqik.pv (section 6). The caps (section 17), how many of anything, are the Java tests'.
+- **Where the proofs stand, said plainly.** pqik-open.pv and alias.pv are written and not yet run (proofs/README.md). And the Proofs check has never passed as a whole (GATES.md): pqik's queries 2 and 3 and pqxx's run out of memory or time in some variants (the measures of 2026-11-10 and 11-11, branches proofs-secret and proofs-measure-7). pqik-open.pv is pqik.pv with one check taken out and one put in, so it should cost what pqik.pv does: open mode makes that old problem neither better nor worse, and the check stays red until every query of every model, these included, is proved.
 
 ## 15. Test vectors: `test-vectors/crypto-v2.json`
 

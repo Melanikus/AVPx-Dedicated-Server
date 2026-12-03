@@ -1,0 +1,52 @@
+(* THE PER-SERVER ALIAS (CRYPTO.md sections 6 and 17; the owner, 2026-12-02, RULINGS R-SRV-14), as a ProVerif model. Written 2026-12-02
+   by Melanikus (Frost) for AVPx Dedicated Server.
+
+   An open relay names a key that trips a cap only by its alias on that relay: the first 16 bytes of HMAC-SHA-384, keyed with the relay's
+   own aliasKey, of the player's whole id (java/src/avpx/v2/Alias.java). The owner's words for what that must give: "no one can follow a
+   player across servers".
+
+   WHAT IT PROVES, as an observational equivalence (ProVerif's choice): a log line of server 1 names an alias; nobody without server 1's
+   secret can tell whose it is. On the left it's the alias of player p, on the right of another player q, and the attacker can't tell
+   the two worlds apart, though:
+   - it knows every player's id (an id is the hash of a player's PUBLIC keys, so anyone may have it);
+   - it holds server 2's secret, and so its log and its aliases for every key (a hostile operator of another server, the strongest case:
+     an outsider with both logs and neither secret knows less);
+   - p plays on server 2 too, and server 2 names p there.
+   So server 1's log can't be matched to a player, nor to server 2's log, by anyone but server 1. Any number of players, each a session
+   of its own (the replication).
+
+   WHAT IT DOESN'T SAY: that one server's own log can't link its own lines. It can, by design: one key has one alias on one server, which
+   is what lets the operator ban it. So in the model each player is named once in server 1's log: the claim is across servers.
+
+   WHAT IS MODELLED: HMAC-SHA-384 cut to 16 bytes as a keyed one-way function with no other property (a PRF), alias(key, id). An id as a
+   name of its own type. Not modelled: how a line gets into the log (SealedRelay.tripped), held by the Java tests.
+
+   THE POSITIVE CONTROL (proofs/run.sh's "linked" variant switches on the LINKED line): server 1's secret given away too. Then the
+   attacker makes alias(k1, p) itself and compares, so the equivalence must fail. ProVerif never says an equivalence is false (its manual,
+   2.05, section 6: "when the proof fails, it just concludes cannot be proved"), so run.sh holds that variant to "cannot be proved". *)
+
+free c: channel.
+
+type aliaskey.
+type id.
+
+(* HMAC-SHA-384, cut to 16 bytes: keyed, one-way, nothing else *)
+fun alias(aliaskey, id): bitstring.
+
+(* Server 1's secret, which nobody else holds; server 2's, given to the attacker below *)
+free k1: aliaskey [private].
+free k2: aliaskey [private].
+
+process
+  out(c, k2);
+  (*LINKED out(c, k1); LINKED*)
+  ! (
+    new p: id;
+    new q: id;
+    (* Every player's id is public *)
+    out(c, (p, q));
+    (* Server 2 names p *)
+    out(c, alias(k2, p));
+    (* Server 1 names p, or another player: which? *)
+    out(c, alias(k1, choice[p, q]))
+  )

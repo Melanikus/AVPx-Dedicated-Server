@@ -64,7 +64,7 @@ group=${1:-all}
 minutes=${PROOFS_RUN_MINUTES:-60}
 gib=${PROOFS_MEMORY_GIB:-14}
 
-# EVERY QUERY IS IN A GROUP (Primary's review, 2026-11-10). The queries are written once, here, and each has the four variants: proofs.yml's
+# EVERY QUERY IS IN A GROUP (2026-11-10). The queries are written once, here, and each has the four variants: proofs.yml's
 # matrix must be exactly the groups this makes (its first job checks that, with --groups), and the models must be exactly these three
 # with exactly these many queries. So a model or a query added later, or a group dropped from the matrix, can't sit unproved while the
 # check stays green: each fails it until it's given its place here, its block below, and its place in the matrix. And a group that runs

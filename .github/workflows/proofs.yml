@@ -27,7 +27,7 @@
 # one that hasn't ended, or runs out, fails, saying which. A limit can only cost a proof, never make one. The last
 # job, "Proofs (ProVerif)", is the one main requires: it passes only if the stand-ins' job and every group passed, and fails on anything
 # else (a failure, a cancel, a skip). Every query of every model is in a group, so the check stays red until each one is proved. That's
-# held, not just written (Primary's review, 2026-11-10): run.sh refuses unless proofs/ holds exactly its models (five since 2026-12-02)
+# held, not just written (2026-11-10): run.sh refuses unless proofs/ holds exactly its models (five since 2026-12-02)
 # with exactly their numbers of queries, and the stand-ins' job below fails unless this file's matrix is exactly run.sh's groups. So a
 # model, a query or a
 # group added later, or a group dropped from the matrix, fails the check until it's given its place in both.

@@ -105,8 +105,8 @@ public final class Main {
         if (!settings.accessFolder().isEmpty()) {
           access = AccessStore.open(Path.of(settings.accessFolder()));
 
-          // One turn before anything listens (Fourth's re-check, N2): a decision its owner left in the folder while the server was down,
-          // a revoke among them, is taken before the relay hears its first A1, not a second after
+          // One turn before anything listens: a decision its owner left in the folder while the server was down, a revoke among them, is
+          // taken before the relay hears its first A1, not a second after
           String problem = access.turn(System.currentTimeMillis());
 
           if (problem != null) {

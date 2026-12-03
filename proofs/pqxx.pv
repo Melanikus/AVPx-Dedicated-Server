@@ -164,7 +164,7 @@ let Joiner(jdh: exponent, jkem: kemsk, hostfp: bitstring) =
 
 (* The host, with its identity; it takes any joiner, and knows the honest joiner's fingerprint: the hash of BOTH its static keys, as the
    game knows a joiner (net_handshake_b.h, ReadB3: NetIdentity_Fingerprint of the P-384 and the ML-KEM key from B3's s), and as the
-   joiner knows the host (fp, in Joiner above). Modified 2026-11-11 by Melanikus (Third): the host knew the joiner by its P-384 key alone,
+   joiner knows the host (fp, in Joiner above). Modified 2026-11-11 by Melanikus: the host knew the joiner by its P-384 key alone,
    which is less than the game checks. With the P-384 half broken (LEAKDH), the attacker could then play the honest joiner with that key
    and an ML-KEM key of its own, and decapsulate B4's skem itself: Proofs round 6 found exactly that, pqxx q2 and q4 dh-broken false. *)
 let Host(hdh: exponent, hkem: kemsk, honestJfp: bitstring) =

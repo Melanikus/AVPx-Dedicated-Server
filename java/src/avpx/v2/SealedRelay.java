@@ -88,7 +88,7 @@ import java.util.Set;
 // come again from a new address), or for 60 s (sessionIdleMilliseconds) after the last message that opened; and never past 24 hours or
 // its other limits (Channel.java). A session nothing has held 15 s after A3 ends then (gameWithinMilliseconds). At most 10,000 sessions
 // in all, 64 for one address, 256 for one network and 8 for one key, handshakes waiting for A3 among them; more is refused at A1
-// (refusal 20), and no session is ended to make room (CRYPTO.md section 17, settled with Third).
+// (refusal 20), and no session is ended to make room (CRYPTO.md section 17).
 //
 // It isn't safe to use from two threads at once, and doesn't need to be: the relay runs on one thread (RelaySockets.java).
 public final class SealedRelay implements Relay {

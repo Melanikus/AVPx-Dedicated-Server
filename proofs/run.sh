@@ -94,6 +94,12 @@ case "$minutes" in ''|*[!0-9]*) echo 'proofs: PROOFS_RUN_MINUTES is a whole numb
 if [ "$minutes" -lt 1 ] || [ "$minutes" -gt 340 ]; then echo 'proofs: PROOFS_RUN_MINUTES is from 1 to 340'; exit 2; fi
 case "$gib" in ''|*[!0-9]*) echo 'proofs: PROOFS_MEMORY_GIB is a whole number of gibibytes'; exit 2 ;; esac
 if [ "$gib" -lt 1 ] || [ "$gib" -gt 2048 ]; then echo 'proofs: PROOFS_MEMORY_GIB is from 1 to 2048'; exit 2; fi
+# MEASURING ONLY (branch proofs-measure-9, 2026-12-03): the seconds between measured_run's samples, when set
+if [ -n "${PROOFS_SAMPLE_SECONDS:-}" ]; then
+  case "$PROOFS_SAMPLE_SECONDS" in *[!0-9]*) echo 'proofs: PROOFS_SAMPLE_SECONDS is a whole number of seconds'; exit 2 ;; esac
+  if [ "$PROOFS_SAMPLE_SECONDS" -lt 1 ] || [ "$PROOFS_SAMPLE_SECONDS" -gt 3600 ]; then echo 'proofs: PROOFS_SAMPLE_SECONDS is from 1 to 3600'; exit 2; fi
+  command -v pgrep > /dev/null || { echo 'proofs: pgrep is not on the PATH, so no run could be measured'; exit 1; }
+fi
 case "$group" in ''|*[!a-z0-9-]*) group=not-a-group ;; esac
 case " all $queries $groups " in
   *" $group "*) ;;
@@ -141,6 +147,46 @@ secrets() {
   for s in $statics; do printf 'not attacker(%s)%s.\n' "$s" "$later"; done
   for s in $ephemeral; do printf 'not attacker(%s).\n' "$s"; done
   IFS=$old_ifs
+}
+
+# MEASURING ONLY (branch proofs-measure-9, written 2026-12-03 for AVPx Dedicated Server; never merged, never the real Proofs). One
+# ProVerif run, under exactly variant's limits (ulimit -v, timeout), in the background, measured every PROOFS_SAMPLE_SECONDS seconds,
+# one "sample" line each time:
+# - its memory, from /proc: VmPeak and VmSize, its address space, which is what the limit holds (ulimit -v counts what's reserved, not
+#   what's in use), and VmRSS and VmHWM, what's in use now and the most that ever was. A VmSize far above VmRSS would mean the limit is
+#   reached by address space reserved, not by memory used;
+# - ProVerif's own last count line ("N rules inserted. Base: B rules ... Queue: Q rules."), so a base or a queue that keeps growing shows.
+# With PROOFS_RULES=1 as well, ProVerif shows every clause it makes (set verboseRules = true; its manual: "display each clause created
+# during the solving process"), which stops its count lines, so the clauses go through proofs/measure-clauses.awk instead: their number
+# and sizes every 2,000 (the "stats" in each sample), every 1,000th clause and the last 200 kept, and its RESULT lines passed on. That
+# shows which clause shapes grow. ProVerif's exit code goes in "$1.code", as variant reads it. (The round 7 branch looked the run up by
+# its command line, which timeout's shares, so a sample could be timeout's; here it's the one process named proverif.)
+measured_run() {
+  f=$1; lab=$2
+  rm -f "$f.code" "$f.stats" "$f.kept"
+  if [ -n "${PROOFS_RULES:-}" ]; then
+    { echo 'set verboseRules = true.'; cat "$f"; } > "$f.verbose" && mv "$f.verbose" "$f"
+    ( ( ulimit -v $((gib * 1048576)); timeout "${minutes}m" proverif "$f"; echo $? > "$f.code" ) 2>&1 \
+      | awk -v keep="$f.kept" -v stats="$f.stats" -f "$here/measure-clauses.awk" > "$f.out" ) &
+  else
+    ( ( ulimit -v $((gib * 1048576)); timeout "${minutes}m" proverif "$f"; echo $? > "$f.code" ) > "$f.out" 2>&1 ) &
+  fi
+  bg=$!
+  start=$(date +%s)
+  while kill -0 "$bg" 2> /dev/null; do
+    sleep "$PROOFS_SAMPLE_SECONDS"
+    pid=$(pgrep -n -x proverif || true)
+    mem=''
+    if [ -n "$pid" ] && [ -r "/proc/$pid/status" ]; then
+      mem=$(awk '/^Vm(Peak|Size|HWM|RSS):/ { sub(":", "", $1); printf "%s%s_kib=%s", sep, $1, $2; sep = " " }' "/proc/$pid/status" 2> /dev/null || true)
+    fi
+    count=$(grep -a 'rules inserted' "$f.out" 2> /dev/null | tail -n 1 || true)
+    stat=$(tail -n 1 "$f.stats" 2> /dev/null || true)
+    echo "  sample $lab: $(( $(date +%s) - start ))s ${mem:-no_proverif} ${count}${stat}"
+  done
+  wait "$bg" 2> /dev/null || true
+  [ -s "$f.code" ] || echo 1 > "$f.code"
+  if [ -s "$f.kept" ]; then sed 's/^/  kept: /' "$f.kept" | head -c 2000000; fi
 }
 
 # One run: the model, the variant's name, the sed edits that make it (or nothing), which query (0 for every one, w for pqik-open's weak
@@ -215,8 +261,13 @@ variant() {
   fi
 
   ran=$((ran + 1))
-  # The memory limit (THE MEMORY LIMIT, above) is set in a subshell of its own, so it holds ProVerif and nothing else of this script
-  if ( ulimit -v $((gib * 1048576)); exec timeout "${minutes}m" proverif "$file" ) > "$file.out" 2>&1; then code=0; else code=$?; fi
+  # The memory limit (THE MEMORY LIMIT, above) is set in a subshell of its own, so it holds ProVerif and nothing else of this script.
+  # MEASURING ONLY (branch proofs-measure-9, 2026-12-03; never merged, never the real Proofs): with PROOFS_SAMPLE_SECONDS set, the same
+  # run, under the same limits, is measured (measured_run, above); without it, this line is exactly the real Proofs'.
+  if [ -n "${PROOFS_SAMPLE_SECONDS:-}" ]; then
+    measured_run "$file" "$label"
+    code=$(cat "$file.code")
+  elif ( ulimit -v $((gib * 1048576)); exec timeout "${minutes}m" proverif "$file" ) > "$file.out" 2>&1; then code=0; else code=$?; fi
   if [ "$code" -eq 124 ]; then
     echo "FAIL  $label: ProVerif didn't end in $minutes minutes"; tail -n 3 "$file.out"; failed=1; return 0
   fi

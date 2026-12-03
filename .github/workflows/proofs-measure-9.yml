@@ -1,0 +1,138 @@
+# MEASURING ONLY (written 2026-12-03 for AVPx Dedicated Server; branch proofs-measure-9, never merged, never the real Proofs). One
+# group that ran out of its 14 GiB in rounds 6, 8 and 9 alike, pqik-q2-dh-broken, run exactly as the real Proofs runs it (proofs.yml's
+# install, run.sh, 300 minutes, 14 GiB), measured twice:
+# - counts: every 30 seconds, ProVerif's memory (its address space, which the limit holds, and what's in use) and its own last count
+#   line (rules inserted, base, queue), so the growth that runs it out of memory shows, and how fast;
+# - rules: ProVerif shows every clause it makes, summarised by proofs/measure-clauses.awk: which clause shapes grow, so a declaration
+#   ProVerif checks itself (a nounif, or a selection) can be aimed at them.
+# And, read only, what this runner's apt knows of snapshots: nothing is fetched from any snapshot service. The install's step shows,
+# in each job's log, that the runner's apt takes --error-on=any.
+# Nothing here proves or disproves anything about the protocol; it only measures. The real check is proofs.yml.
+name: Proofs, measured 9
+
+on:
+  push:
+    branches: [proofs-measure-9]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  measure:
+    name: "measured: ${{ matrix.group }} ${{ matrix.mode }}"
+    runs-on: ubuntu-24.04
+    # As the real Proofs: one run of at most 300 minutes, and the build, inside GitHub's 360 minutes a job
+    timeout-minutes: 330
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [pqik-q2-dh-broken]
+        mode: [counts, rules]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: This runner's memory, processors and limits
+        run: |
+          free -m
+          nproc
+          ulimit -a
+      # Read only: apt's version, and whatever its changelog, configuration, sources, libraries and manual say of snapshots. Nothing
+      # here reaches the network. A line that finds nothing says so, and the step never fails for it.
+      - name: What this runner's apt knows of snapshots (read only, nothing is fetched)
+        run: |
+          set +e
+          set +o pipefail
+          apt-get --version | sed -n 1p
+          for f in /usr/share/doc/apt/changelog.gz /usr/share/doc/apt/changelog.Debian.gz; do
+            if [ -r "$f" ]; then echo "$f:"; zcat "$f" | grep -n -i snapshot | sed -n 1,30p; fi
+          done
+          echo "apt's configuration:"
+          apt-config dump | grep -i snapshot || echo "  it names no snapshot setting"
+          echo "the runner's own apt sources and settings:"
+          grep -rn -i snapshot /etc/apt/ || echo "  nothing under /etc/apt names a snapshot"
+          echo "apt's libraries:"
+          for l in /usr/lib/x86_64-linux-gnu/libapt-private.so.* /usr/lib/x86_64-linux-gnu/libapt-pkg.so.*; do
+            if [ -f "$l" ]; then echo "$l:"; strings "$l" | grep -i snapshot | sort -u | sed -n 1,30p; fi
+          done
+          echo "apt-get's manual:"
+          man apt-get 2> /dev/null | grep -n -i -B 1 -A 4 snapshot || echo "  no manual page on this runner, or it says nothing of snapshots"
+      # The install, word for word as proofs.yml's groups job has it (its comments say why each check is there)
+      # OCaml from Ubuntu's archive, through apt sources of this check's own (modified 2026-12-03 for AVPx Dedicated Server). One
+      # runner of a 2026-12-03 run had no Ubuntu source at all, only Microsoft's, so "Unable to locate package ocaml-nox" and its group
+      # never ran. So apt here reads only the sources written below, whatever the runner has: noble, noble-updates and noble-security,
+      # from Ubuntu's own addresses, each checked against Ubuntu's archive keyring (Signed-By). Plain http is how Ubuntu's archive is
+      # served: apt checks every file it fetches against the release file Ubuntu signed, so a file changed on the way is refused.
+      # - An update that fails anywhere fails this step (--error-on=any). Without it, a fetch that failed is only a warning ("W:"), and
+      #   apt goes on with old lists, or none. This step shows in its log that the runner's apt takes that option, never assuming it:
+      #   apt refuses an option it doesn't have, so the same update with a made-up option must fail, naming it, before the real one runs.
+      # - ocaml-nox must then have a version to install from those sources (its "Candidate"), or this fails, saying so.
+      - name: OCaml, from Ubuntu's signed archive, through sources of this check's own
+        run: |
+          set -eu
+          keyring=/usr/share/keyrings/ubuntu-archive-keyring.gpg
+          [ -s "$keyring" ] || { echo "no Ubuntu archive keyring at $keyring, so nothing from Ubuntu's archive could be checked: this fails"; exit 1; }
+          . /etc/os-release
+          [ "${VERSION_CODENAME:-}" = noble ] || { echo "this runner is Ubuntu \"${VERSION_CODENAME:-unknown}\", and the sources below are noble's: this fails"; exit 1; }
+          sources="$RUNNER_TEMP/apt-sources"
+          mkdir -p "$sources"
+          cat > "$sources/ubuntu.sources" <<'EOF'
+          Types: deb
+          URIs: http://archive.ubuntu.com/ubuntu/
+          Suites: noble noble-updates
+          Components: main universe
+          Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
+
+          Types: deb
+          URIs: http://security.ubuntu.com/ubuntu/
+          Suites: noble-security
+          Components: main universe
+          Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
+          EOF
+          # Every apt command below reads only that folder's sources: none from /etc/apt
+          ours="-o Dir::Etc::SourceList=/dev/null -o Dir::Etc::SourceParts=$sources"
+          apt-get --version | sed -n 1p
+          if sudo apt-get $ours update -q --made-up-option=any > "$RUNNER_TEMP/apt-made-up.out" 2>&1; then
+            cat "$RUNNER_TEMP/apt-made-up.out"; echo "this runner's apt took a made-up option, so its taking --error-on=any would prove nothing: this fails"; exit 1
+          fi
+          grep -q 'made-up-option' "$RUNNER_TEMP/apt-made-up.out" \
+            || { cat "$RUNNER_TEMP/apt-made-up.out"; echo "this runner's apt failed with a made-up option, but not for it, so its refusing options it doesn't have is unshown: this fails"; exit 1; }
+          echo "this runner's apt refuses an option it doesn't have: $(grep 'made-up-option' "$RUNNER_TEMP/apt-made-up.out" | sed -n 1p)"
+          sudo apt-get $ours update -q --error-on=any \
+            || { echo "apt's update from Ubuntu's archive failed somewhere, or this apt doesn't take --error-on=any, so nothing is installed: this fails"; exit 1; }
+          echo "this runner's apt took --error-on=any, and every source was fetched with no error"
+          candidate=$(apt-cache $ours policy ocaml-nox | sed -n 's/^ *Candidate: //p')
+          case "$candidate" in
+            ''|'(none)') apt-cache $ours policy ocaml-nox; echo "Ubuntu's archive offers no ocaml-nox to install (candidate: \"$candidate\"), so ProVerif can't be built: this fails"; exit 1 ;;
+          esac
+          echo "ocaml-nox from Ubuntu's archive: $candidate"
+          sudo apt-get $ours install -y -q --no-install-recommends ocaml-nox
+          ocamlopt -version
+      - name: ProVerif 2.05 from INRIA's source, checked by its pinned SHA-256, then built
+        env:
+          URL: https://bblanche.gitlabpages.inria.fr/proverif/proverif2.05.tar.gz
+          KEY: 4871f53c32ab4a04669a060c4886ba5d9080496963fb980a9a62d2c429ceabc4
+        run: |
+          set -eu
+          curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 -o "$RUNNER_TEMP/proverif.tar.gz" "$URL" \
+            || { echo "ProVerif's source (INRIA) is unreachable: replace it with an equivalent, see TAKING-OVER.md (any copy with the SHA-256 pinned here is the same file; nothing can be proved without it, so this fails rather than passing unproved)"; exit 1; }
+          echo "$KEY  $RUNNER_TEMP/proverif.tar.gz" | sha256sum --check --strict \
+            || { echo "the file fetched isn't the pinned ProVerif source (its SHA-256 differs), so it's never built: this fails"; exit 1; }
+          tar -tzf "$RUNNER_TEMP/proverif.tar.gz" > "$RUNNER_TEMP/proverif.list"
+          if grep -v '^proverif2\.05/' "$RUNNER_TEMP/proverif.list" | grep -q .; then echo 'a path outside proverif2.05/'; exit 1; fi
+          if grep -q '\.\.' "$RUNNER_TEMP/proverif.list"; then echo 'a path with ..'; exit 1; fi
+          tar -xzf "$RUNNER_TEMP/proverif.tar.gz" -C "$RUNNER_TEMP"
+          (cd "$RUNNER_TEMP/proverif2.05" && sh ./build -nointeract)
+          [ -x "$RUNNER_TEMP/proverif2.05/proverif" ] || { echo 'the build made no proverif'; exit 1; }
+          echo "$RUNNER_TEMP/proverif2.05" >> "$GITHUB_PATH"
+      - name: The one group, measured
+        env:
+          GROUP: ${{ matrix.group }}
+          MODE: ${{ matrix.mode }}
+          PROOFS_RUN_MINUTES: 300
+          PROOFS_MEMORY_GIB: 14
+          PROOFS_SAMPLE_SECONDS: 30
+        run: |
+          if [ "$MODE" = rules ]; then export PROOFS_RULES=1; fi
+          sh proofs/run.sh "$GROUP"

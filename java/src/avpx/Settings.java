@@ -83,9 +83,12 @@ import java.util.regex.Pattern;
 //   keyFile        its private key, PEM                              a path; required
 //   relays         every relay the list knows, 1 to 16 of them:      required, and must name this machine's own region
 //                  { region, host (its DNS name, never an address), port (its control port), passKey (that relay's pass key),
-//                    p384 and mlkem (a version 2 relay's static PUBLIC keys, 194 and 3,136 hex digits, both or neither) }.
+//                    p384 and mlkem (a version 2 relay's static PUBLIC keys, 194 and 3,136 hex digits, both or neither),
+//                    password (1 when that version 2 relay asks every player for its password, as its own settings say: it must
+//                    match them, or its players are never asked, or asked for nothing; 0, or left out, when it doesn't) }.
 //                  This machine's own relay leaves passKey out: it's the passKey above, so the one secret is written once. It leaves
 //                  p384 and mlkem out too: with protocol 2 they're the public halves of staticKeys above, and with 1 it has none.
+//                  And it leaves password out: it asks for one exactly when "password" above is given.
 //                  Another version 2 relay's come from MakeRelayKeys's PUBLIC lines, run on that relay. Each is checked as a key
 //                  before anything starts: the P-384 key a point on the curve, the ML-KEM key FIPS 203's modulus check. GET
 //                  /v1/relay-keys gives a game exactly these (CRYPTO.md section 12.1).
@@ -98,7 +101,7 @@ public final class Settings {
   private static final Set<String> PASSWORD_NAMES = Set.of("salt", "iterations", "hash");
   private static final Pattern HEX = Pattern.compile("[0-9a-f]*");
   private static final Set<String> LIST_NAMES = Set.of("address", "port", "certFile", "keyFile", "relays");
-  private static final Set<String> RELAY_NAMES = Set.of("region", "host", "port", "passKey", "p384", "mlkem");
+  private static final Set<String> RELAY_NAMES = Set.of("region", "host", "port", "passKey", "p384", "mlkem", "password");
 
   private static final String DEFAULT_ADDRESS = "0.0.0.0";
   private static final int DEFAULT_CONTROL_PORT = 27500;
@@ -110,7 +113,7 @@ public final class Settings {
   private static final int MOST_HOST_LENGTH = 63;
   private static final int MOST_PATH_LENGTH = 260;
   // 16 relays, each with every field at its longest and both public keys (15 of them: the list's own takes its keys from staticKeys),
-  // and every other setting at its longest, come to 55,359 bytes written with no spaces. 64 KB leaves room for the spaces and line ends
+  // each with "password": 1, and every other setting at its longest, come to 55,554 bytes written with no spaces. 64 KB leaves room for the spaces and line ends
   // a person puts in (SettingsTest.java checks both fit).
   private static final int MOST_SETTINGS_BYTES = 64 * 1024;
   private static final int MOST_NAME_SHOWN = 40;
@@ -423,8 +426,29 @@ public final class Settings {
     return text;
   }
 
-  // ownKeys: this machine's own relay's static keys with protocol 2, or null with protocol 1
-  private static ListSettings parseList(Object value, String ownRegion, byte[] ownKey, HandshakeA.RelayKeys ownKeys) throws Refused {
+  // Another relay's "password" in list.relays: 1 when it asks every player for its password, 0 or left out when it doesn't. Only a
+  // version 2 relay can ask: the password travels in its sealed channel (CRYPTO.md section 7), and a version 1 relay has none
+  private static boolean asksForPassword(Map<String, Object> r, String where, boolean version2) throws Refused {
+    if (!r.containsKey("password")) {
+      return false;
+    }
+
+    if (!(r.get("password") instanceof Long n) || (n != 0 && n != 1)) {
+      throw new Refused(where + ".password must be 1 (that relay asks every player for its password) or 0 (it doesn't)");
+    }
+
+    if (n == 1 && !version2) {
+      throw new Refused(where + ".password is for a version 2 relay (one with p384 and mlkem): a version 1 relay has no sealed channel "
+          + "to carry it");
+    }
+
+    return n == 1;
+  }
+
+  // ownKeys: this machine's own relay's static keys with protocol 2, or null with protocol 1. ownAsks: whether it asks every player for
+  // its password (its "password" is given)
+  private static ListSettings parseList(Object value, String ownRegion, byte[] ownKey, HandshakeA.RelayKeys ownKeys, boolean ownAsks)
+      throws Refused {
     Map<String, Object> given = Json.object(value);
 
     if (given == null) {
@@ -463,6 +487,11 @@ public final class Settings {
             + "staticKeys above)");
       }
 
+      if (own && r.containsKey("password")) {
+        throw new Refused(where + " is this machine's own relay, so it leaves password out (it asks for one when \"password\" above "
+            + "is given)");
+      }
+
       String itsHost = host(r.get("host"), where + ".host");
       int itsPort = port(r.get("port"), where + ".port", 1);
       byte[] itsKey = own ? ownKey.clone() : passKey(r.get("passKey"), where + ".passKey");
@@ -473,7 +502,8 @@ public final class Settings {
         throw new Refused("list.relays must name each region once");
       }
 
-      out.add(new Listings.Relay(itsRegion, itsHost, itsPort, itsKey, itsPublic[0], itsPublic[1]));
+      boolean itsPassword = own ? ownAsks : asksForPassword(r, where, itsPublic[0] != null);
+      out.add(new Listings.Relay(itsRegion, itsHost, itsPort, itsKey, itsPublic[0], itsPublic[1], itsPassword));
     }
 
     if (!regions.contains(ownRegion)) {
@@ -613,7 +643,7 @@ public final class Settings {
     }
 
     Password password = given.containsKey("password") ? password(given.get("password")) : null;
-    ListSettings list = given.containsKey("list") ? parseList(given.get("list"), ownRegion, ownKey, keys) : null;
+    ListSettings list = given.containsKey("list") ? parseList(given.get("list"), ownRegion, ownKey, keys, password != null) : null;
     return new Settings(ownRegion, ownKey, relayAddress, controlPort, relayPorts, logFile, protocol, keys, open, accessFolder, banList,
         aliasKey, password, list);
   }

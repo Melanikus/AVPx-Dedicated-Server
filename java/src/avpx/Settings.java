@@ -36,8 +36,8 @@ import java.util.regex.Pattern;
 //   passKey        this relay's pass key, as 64 hex digits           32 random bytes (openssl rand -hex 32); required, never all 0
 //   aliasKey       an open relay's alias secret, as 64 hex digits    32 random bytes (openssl rand -hex 32), never all 0, made on the
 //                                                                    machine and never logged: a key that trips a cap is logged only as
-//                                                                    its alias (v2/Alias.java; the owner, 2026-12-02, RULINGS R-SRV-14).
-//                                                                    Required with "access": "open", and only there
+//                                                                    its alias (v2/Alias.java). Required with "access": "open", and only
+//                                                                    there
 //   relayAddress   the address the relay listens on                  an IPv4 address, default "0.0.0.0" (all of the machine's)
 //   controlPort    the relay's control port                          1024 to 65535, default 27500
 //   relayPorts     the relay's ports for joiners, "first-last"       1024 to 65535, 1 to 4000 of them, default "27501-27564"
@@ -45,10 +45,10 @@ import java.util.regex.Pattern;
 //   protocol       which protocol the relay speaks                   1 (PROTOCOL.md) or 2 (CRYPTO.md); default 1. One only: version 2
 //                                                                    is a new deployment, with no mixing of the two
 //   staticKeys     the relay's static keys, for protocol 2           an object, below; required for protocol 2, refused for 1
-//   access         who may play here, with protocol 2                "approved" (only the players the owner approved, through the access
-//                                                                    store) or "open" (anyone, by the key their game sends by itself,
-//                                                                    unless the ban list names it: the owner, 2026-12-02, RULINGS
-//                                                                    R-ACC-1); default "approved". "open" only with protocol 2
+//   access         who may play here, with protocol 2                "approved" (only the players the server's owner approved, through
+//                                                                    the access store) or "open" (anyone, by the key their game sends
+//                                                                    by itself, unless the ban list names it; added 2026-12-02); default
+//                                                                    "approved". "open" only with protocol 2
 //   accessFolder   the access store's folder (AccessStore.java)      a path, or "" for none; default "". Required for protocol 2 with
 //                                                                    "access": "approved" (CRYPTO.md section 6); not used when open.
 //                                                                    With none, the list answers access requests "closed". The deploy
@@ -66,7 +66,7 @@ import java.util.regex.Pattern;
 //   p384Public     its P-384 public key (04, then x and y)           194 hex digits; it must be p384Private's own (P384.pair)
 //   mlkemSeed      its ML-KEM-1024 key's seed, FIPS 203's d then z   128 hex digits: the key pair is made from it each start
 //
-// The password (the owner, 2026-12-02: optional, "if you want to make only for your friends"): never the password itself, only its
+// The password (optional, added 2026-12-02: a server only for those who know it): never the password itself, only its
 // PBKDF2-HMAC-SHA256 hash (Java SE's own), which java/tools/MakePassword.java makes from the password the operator types:
 //   salt           16 random bytes, new for each password            32 hex digits, small letters, not all 0
 //   iterations     how many rounds PBKDF2 runs                       100,000 to 10,000,000
@@ -179,7 +179,7 @@ public final class Settings {
     this.list = list;
   }
 
-  // Whether anyone may play here ("access": "open"), or only the players the owner approved
+  // Whether anyone may play here ("access": "open"), or only the players the server's owner approved
   public boolean open() {
     return open;
   }
@@ -577,7 +577,7 @@ public final class Settings {
       throw new Refused("banList is for \"access\": \"open\"; a relay that approves players takes them back through the access store");
     }
 
-    // An open relay names a key that trips a cap by its alias, made with this secret (R-SRV-14): with none, it couldn't say who to ban
+    // An open relay names a key that trips a cap by its alias, made with this secret: with none, it couldn't say who to ban
     byte[] aliasKey = given.containsKey("aliasKey") ? passKey(given.get("aliasKey"), "aliasKey") : null;
 
     if (open && aliasKey == null) {

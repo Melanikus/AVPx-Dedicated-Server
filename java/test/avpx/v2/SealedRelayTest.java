@@ -636,8 +636,8 @@ public final class SealedRelayTest {
       ok(!line.contains("10.0.0.1") && !line.contains("5000"), "and no address or port");
     });
 
-    // AN OPEN RELAY (the owner, 2026-12-02: "Completely open, they auto send and server auto accepts their unique key"; RULINGS R-ACC-1):
-    // a player nobody approved, with a key made just now, comes in by itself. First what a relay that approves players does with two such
+    // AN OPEN RELAY (added 2026-12-02: it takes the key each player's game sends by itself, unless its ban list names it): a player
+    // nobody approved, with a key made just now, comes in by itself. First what a relay that approves players does with two such
     // strangers today (the deployed one's rule: refusal 22, CRYPTO.md section 16, before any of A2's work); then the same two through an
     // open relay, as a whole game: both handshakes, the game opened and joined, both hellos, READY.
     test("a relay that approves players refuses two strangers nobody approved at A1: refusal 22, no A2, nothing kept", () -> {
@@ -783,7 +783,7 @@ public final class SealedRelayTest {
       same(new RelayCore.Limits().mostGamesPerNetwork, 16, "games from one network on one relay: 16");
     });
 
-    // A PER-SERVER ALIAS (the owner, 2026-12-02, RULINGS R-SRV-14): a key that trips a cap is logged only as an HMAC of it with the
+    // A PER-SERVER ALIAS (added 2026-12-02): a key that trips a cap is logged only as an HMAC of it with the
     // server's own secret, which the ban list takes; nothing is written about a fair player, and nobody can follow a player across
     // servers. SealedRelay.tripped is the one place that names anyone.
     test("a fair game through an open relay writes no id, no fingerprint and no alias: not in a turn's lines, nor the line of counts",
@@ -873,7 +873,7 @@ public final class SealedRelayTest {
           "and the line of counts says how many more");
     });
 
-    // The ban list is what's left of approval on an open relay (RULINGS R-ACC-1: "a key can still be banned")
+    // The ban list is what's left of approval on an open relay: a key can still be banned
     test("an open relay's ban: a banned key is refused at A1 (refusal 22), and a key banned while playing is ended at the next turn",
         () -> {
       OpenApprovals approvals = new OpenApprovals();

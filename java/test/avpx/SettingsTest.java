@@ -253,7 +253,7 @@ public final class SettingsTest {
       refused(with(two, "staticKeys", with(keys, "mlkemSeed", LEAVE_OUT)), "no seed");
     });
 
-    test("access: \"approved\" when none is named, or \"open\" (R-ACC-1); an open relay has no access store and may have a ban list, "
+    test("access: \"approved\" when none is named, or \"open\"; an open relay has no access store and may have a ban list, "
         + "and only protocol 2 is ever open", () -> {
       Map<String, Object> two = with(relayOnly(), "protocol", 2, "staticKeys", v2Keys());
       Settings approved = parse(with(two, "accessFolder", ACCESS));
@@ -280,7 +280,7 @@ public final class SettingsTest {
       refused(with(two, "access", "open", "aliasKey", ALIAS_KEY, "banList", "x".repeat(261)), "a ban list path of 261 characters");
     });
 
-    test("aliasKey: an open relay's alias secret (R-SRV-14), needed with \"access\": \"open\" and only there; 64 hex digits, not all 0",
+    test("aliasKey: an open relay's alias secret, needed with \"access\": \"open\" and only there; 64 hex digits, not all 0",
         () -> {
       Map<String, Object> open = with(relayOnly(), "protocol", 2, "staticKeys", v2Keys(), "access", "open");
       same(parse(with(open, "aliasKey", ALIAS_KEY)).aliasKey(), HexFormat.of().parseHex(ALIAS_KEY), "its 32 bytes, as written");

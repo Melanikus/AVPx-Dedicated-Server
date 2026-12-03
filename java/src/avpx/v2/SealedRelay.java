@@ -27,7 +27,7 @@ import java.util.Set;
 // RelayCore that keeps the games. Written 2026-11-09 by Melanikus for AVPx Dedicated Server.
 // Modified 2026-11-10 by Melanikus for AVPx Dedicated Server:
 //   each source has its own share of the handshake's first steps, spent before anything is hashed (ONE SOURCE'S SHARE, below)
-// Modified 2026-12-02 by Melanikus (Frost) for AVPx Dedicated Server:
+// Modified 2026-12-02 by Melanikus for AVPx Dedicated Server:
 //   an open relay's caps: per network, per key, and a session that holds no game (THE CAPS AN OPEN RELAY NEEDS, below)
 //
 // WHAT COMES TO IT, AND WHAT IT DOES. A refusal is counted, by its number in CRYPTO.md section 16, and never answered.
@@ -53,8 +53,8 @@ import java.util.Set;
 //   Anything else: the wrong size (1; every version 1 message is one), another magic (2), another version (3), an unknown kind (4).
 //
 // WHO MAY PLAY (CRYPTO.md section 6, server #24): whether a player's id may play here is asked of the approvals (Approvals.java) at each
-// A1. A relay that approves players asks the owner's last decisions (the access store); an open relay (the owner, 2026-12-02, RULINGS
-// R-ACC-1) says yes to any key its ban list doesn't name (OpenApprovals.java). Once a turn (tick), the approvals say whose approval was
+// A1. A relay that approves players asks its owner's last decisions (the access store); an open relay (added 2026-12-02) says yes to any
+// key its ban list doesn't name (OpenApprovals.java). Once a turn (tick), the approvals say whose approval was
 // taken back, or who was banned: that player can start no new handshake, and every session of theirs ends at once, with the games they
 // host and the joiner's ports they hold (revoke).
 //
@@ -65,12 +65,12 @@ import java.util.Set;
 //     sessions (256), so a rented block of 256 addresses gets no more than four homes' worth;
 //   - per key: sessions (8), counted from anywhere, once A1's reading has proved whose key it is;
 //   - a session that holds no game and no joiner's port 15 s after A3 ends: a session is for playing, and the game hosts or joins at once.
-// Each cap that holds is counted in the line of counts by its name (tripped), and that's the one place that says WHO tripped one. The
-// owner, 2026-12-02 (RULINGS R-SRV-14): only as the key's alias on this server (Alias.java), never the key, and nothing for a fair
-// player. So a line names an alias only for a cap a fair player doesn't trip (sessions of one key: no fair game holds 8), never for one
-// they can (a session that held no game: a join to a game that has just ended), never for a cap met before A1's reading proves the key
-// (per network), and only where the approvals have aliases (an open relay's). At most 20 are named a minute, each cap and alias once,
-// and the rest are counted; the operator bans an alias by writing it in the ban list.
+// Each cap that holds is counted in the line of counts by its name (tripped), and that's the one place that says WHO tripped one: only
+// as the key's alias on this server (Alias.java), never the key, and nothing for a fair player. So a line names an alias only for a cap
+// a fair player doesn't trip (sessions of one key: no fair game holds 8), never for one they can (a session that held no game: a join to
+// a game that has just ended), never for a cap met before A1's reading proves the key (per network), and only where the approvals have
+// aliases (an open relay's). At most 20 are named a minute, each cap and alias once, and the rest are counted; the operator bans an
+// alias by writing it in the ban list.
 //
 // WHY THIS ORDER: the cheap checks first, and nothing kept before the cookie shows the sender gets packets at its address. The
 // expensive work (ECDH and ML-KEM) starts only when the whole of A1 is in, and only within the limits on handshakes started (2 a second

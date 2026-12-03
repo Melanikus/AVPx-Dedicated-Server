@@ -18,9 +18,8 @@ public interface Approvals {
   // as its ban list may name one: the relay ends the sessions of the key whose alias it is.
   List<String> takeRevoked();
 
-  // This id's alias on this server (Alias.java; the owner, 2026-12-02, RULINGS R-SRV-14), or null where there's none: an open relay's
-  // approvals have one, a relay that approves players doesn't (its owner knows each player by their request). Added 2026-12-02 by Melanikus
-  // (Frost) for AVPx Dedicated Server.
+  // This id's alias on this server (Alias.java), or null where there's none: an open relay's approvals have one, a relay that approves
+  // players doesn't (its owner knows each player by their request). Added 2026-12-02 by Melanikus for AVPx Dedicated Server.
   default String aliasOf(String id) {
     return null;
   }

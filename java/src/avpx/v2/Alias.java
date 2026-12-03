@@ -7,7 +7,7 @@ import java.util.HexFormat;
 import java.util.regex.Pattern;
 
 // A PLAYER'S ALIAS ON ONE SERVER: what the log may say about a key that tripped a cap, and what the ban list may name instead of the key.
-// Written 2026-12-02 by Melanikus (Frost) for AVPx Dedicated Server. The owner, 2026-12-02 (RULINGS R-SRV-14): "A per-server alias".
+// Written 2026-12-02 by Melanikus for AVPx Dedicated Server.
 //
 // The alias is "alias-" and 32 hex digits: the first 16 bytes of HMAC-SHA-384, keyed with this server's own alias secret (settings.json's
 // aliasKey, 32 random bytes made on the machine, never logged), of the player's whole id. So:

@@ -1,7 +1,7 @@
 (* Handshake A of CRYPTO.md on an OPEN relay: pattern pqIK, hybrid (ECDH P-384 and ML-KEM-1024), as a ProVerif model. Written 2026-12-02
-   by Melanikus (Frost) for AVPx Dedicated Server, from pqik.pv (the same handshake on a relay that approves players), for the owner's
-   open servers (RULINGS R-ACC-1: "Completely open, they auto send and server auto accepts their unique key"; R-SRV-14, the per-server
-   alias; and the optional password, "if you want to make only for your friends").
+   by Melanikus for AVPx Dedicated Server, from pqik.pv (the same handshake on a relay that approves players), for an open relay: one
+   that takes the key each player's game sends by itself, unless its ban list names it, with its per-server alias and its optional
+   password.
 
    WHAT CHANGES FROM pqik.pv, and only this (every other line is pqik.pv's, step for step as CRYPTO.md sections 5, 5.1 and 6 write it):
    - NO APPROVAL. pqik.pv's relay takes only the keys in its table "approved", and the attacker held one approved key (a tester gone bad).
@@ -12,7 +12,7 @@
      the relay's own private aliasKey, HMAC-SHA-384 cut to 16 bytes: as a keyed one-way function). Two banned players, whose keys the
      attacker holds: one banned by key (bdh, bkem), one by alias (b2dh, b2kem). A ban made while a player plays (the relay's next turn
      ends their sessions) is the relay's own bookkeeping, as a revoke is in pqik.pv, and the Java tests hold it.
-   - THE PASSWORD (Drake's part 3; CRYPTO.md section 7): after A3, the game sends the server's password in a sealed control message under
+   - THE PASSWORD (CRYPTO.md section 7): after A3, the game sends the server's password in a sealed control message under
      its session key (nonce n1, as the next message), and the relay compares it with what its settings hold. The settings hold only a
      salted slow hash (PBKDF2-HMAC-SHA256), here a one-way function slow(password, salt), never given to the attacker: a stolen settings
      file is out of this model, and is what the salt and the slow hash are for. A relay that finds the password right answers under its

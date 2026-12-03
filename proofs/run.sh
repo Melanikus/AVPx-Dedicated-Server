@@ -6,7 +6,7 @@
 # pqxx run, each checked by ProVerif itself (secrets, below). Round 6, the same night: one variant to a group, so each runs on a machine
 # of its own; a memory cap; an authentication query alone without phase 1; pqnk's secrecy assumptions; and ProVerif's own line for each
 # assumption, shown and required.
-# Modified 2026-12-02 by Melanikus (Frost): the open relay's two models (CRYPTO.md section 14): pqik-open.pv, handshake A on a relay that
+# Modified 2026-12-02 by Melanikus: the open relay's two models (CRYPTO.md section 14): pqik-open.pv, handshake A on a relay that
 # takes any key its ban list doesn't name, with the password as a weak secret (its group pqik-open-w), and alias.pv, the per-server
 # alias, an equivalence; and their positive controls that aren't a broken half ("unbanned", "linked", below).
 #

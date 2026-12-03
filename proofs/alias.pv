@@ -1,9 +1,8 @@
-(* THE PER-SERVER ALIAS (CRYPTO.md sections 6 and 17; the owner, 2026-12-02, RULINGS R-SRV-14), as a ProVerif model. Written 2026-12-02
-   by Melanikus (Frost) for AVPx Dedicated Server.
+(* THE PER-SERVER ALIAS (CRYPTO.md sections 6 and 17), as a ProVerif model. Written 2026-12-02 by Melanikus for AVPx Dedicated Server.
 
    An open relay names a key that trips a cap only by its alias on that relay: the first 16 bytes of HMAC-SHA-384, keyed with the relay's
-   own aliasKey, of the player's whole id (java/src/avpx/v2/Alias.java). The owner's words for what that must give: "no one can follow a
-   player across servers".
+   own aliasKey, of the player's whole id (java/src/avpx/v2/Alias.java). What that must give: nobody can follow a player from one server
+   to another.
 
    WHAT IT PROVES, as an observational equivalence (ProVerif's choice): a log line of server 1 names an alias; nobody without server 1's
    secret can tell whose it is. On the left it's the alias of player p, on the right of another player q, and the attacker can't tell

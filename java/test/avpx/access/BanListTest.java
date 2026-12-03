@@ -21,7 +21,7 @@ import java.util.Set;
 import java.util.stream.Stream;
 
 // The tests of BanList.java: an open relay's ban list, read as hostile input, bounded, and never let go of all at once by a mistake.
-// Written 2026-12-02 by Melanikus (Frost) for AVPx Dedicated Server.
+// Written 2026-12-02 by Melanikus for AVPx Dedicated Server.
 public final class BanListTest {
   private BanListTest() {
   }
@@ -80,7 +80,7 @@ public final class BanListTest {
   public static void register() {
     test("the file: one key a line with an optional # comment; blank lines, comment lines and Windows line ends are fine; a key twice is "
         + "one key", () -> {
-      BanList.Read read = parse("# The ban list\n\n" + id(1) + "\n" + id(2) + "   # Bishop, 2026-12-02: flooding the list\r\n\t" + id(3)
+      BanList.Read read = parse("# The ban list\n\n" + id(1) + "\n" + id(2) + "   # banned 2026-12-02: flooding the list\r\n\t" + id(3)
           + "#no space before the comment\n" + id(1) + "\n# " + id(4) + " a key inside a comment is a comment\n");
       same(read.refused(), null, "taken");
       same(read.ids(), Set.of(id(1), id(2), id(3)), "the three keys, and not the one inside a comment");
@@ -109,7 +109,7 @@ public final class BanListTest {
       }
     });
 
-    test("a key's alias from the log (R-SRV-14: \"alias-\" and 32 hex digits) is a line the ban list takes, as it's written", () -> {
+    test("a key's alias from the log (\"alias-\" and 32 hex digits) is a line the ban list takes, as it's written", () -> {
       String alias = "alias-" + "3e".repeat(16);
       BanList.Read read = parse(alias + "   # tripped the sessions cap, 2026-12-02\n" + id(1) + "\nalias-" + "3E".repeat(16) + "\nalias-"
           + "3e".repeat(15) + "\nalias " + "3e".repeat(16) + "\n");

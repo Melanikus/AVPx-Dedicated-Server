@@ -41,9 +41,10 @@ file: java/src/avpx/relay/RelayCore.java
 check: tests
 file: java/src/avpx/relay/RelayCore.java
 <<< from
-    if (gamesPerSender.getOrDefault(sender, 0) >= limits.mostGamesPerSender) {
+    if (gamesPerSender.getOrDefault(sender, 0) >= limits.mostGamesPerSender
+        || gamesPerNetwork.getOrDefault(network, 0) >= limits.mostGamesPerNetwork) {
 <<< to
-    if (false) {
+    if (gamesPerNetwork.getOrDefault(network, 0) >= limits.mostGamesPerNetwork) {
 >>>
 
 === no cap on games in all
@@ -1249,9 +1250,11 @@ file: java/src/avpx/v2/SealedRelay.java
 check: tests
 file: java/src/avpx/v2/SealedRelay.java
 <<< from
-    if (!starts.allows(address + "|" + port, now) || !everyoneStarts.take(now)) {
+    if (!starts.allows(address + "|" + port, now)) {
+      counts.overLimit++;
+      return List.of();
+    }
 <<< to
-    if (!everyoneStarts.take(now)) {
 >>>
 
 === anything passed on through a joiner's port, not only sealed game traffic
@@ -1267,7 +1270,7 @@ file: java/src/avpx/v2/SealedRelay.java
 check: tests
 file: java/src/avpx/v2/SealedRelay.java
 <<< from
-      boolean idle = !held.contains(s) && now - s.heardAt >= limits.sessionIdleMilliseconds;
+      boolean idle = !inUse && now - s.heardAt >= limits.sessionIdleMilliseconds;
 <<< to
       boolean idle = false;
 >>>
@@ -1276,7 +1279,7 @@ file: java/src/avpx/v2/SealedRelay.java
 check: tests
 file: java/src/avpx/v2/SealedRelay.java
 <<< from
-      boolean idle = !held.contains(s) && now - s.heardAt >= limits.sessionIdleMilliseconds;
+      boolean idle = !inUse && now - s.heardAt >= limits.sessionIdleMilliseconds;
 <<< to
       boolean idle = now - s.heardAt >= limits.sessionIdleMilliseconds;
 >>>
@@ -1385,7 +1388,7 @@ file: java/src/avpx/v2/SealedRelay.java
 check: tests
 file: java/src/avpx/v2/SealedRelay.java
 <<< from
-      letGo(answer.address);
+      letGo(answer.address, answer.player);
 <<< to
 >>>
 
@@ -1915,7 +1918,7 @@ file: java/src/avpx/v2/Fragments.java
 check: tests
 file: java/src/avpx/v2/SealedRelay.java
 <<< from
-      if (s.player.equals(player)) {
+      if (isWho(player, s.player)) {
         core.endSession(s);
         end(s);
         ended++;
@@ -2344,7 +2347,7 @@ file: java/src/avpx/access/AccessStore.java
 check: tests
 file: java/src/avpx/v2/SealedRelay.java
 <<< from
-    answered.values().removeIf(answer -> answer.player.equals(player));
+    answered.values().removeIf(answer -> isWho(player, answer.player));
 <<< to
 >>>
 

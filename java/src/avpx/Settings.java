@@ -85,7 +85,7 @@ import java.util.regex.Pattern;
 // The file holds pass keys, so it's readable only by root and the server's own user (deploy/README.md).
 public final class Settings {
   private static final Set<String> NAMES = Set.of("region", "passKey", "relayAddress", "controlPort", "relayPorts", "logFile", "protocol",
-      "staticKeys", "accessFolder", "list");
+      "staticKeys", "access", "accessFolder", "banList", "password", "list");
   private static final Set<String> STATIC_KEY_NAMES = Set.of("p384Private", "p384Public", "mlkemSeed");
   private static final Set<String> PASSWORD_NAMES = Set.of("salt", "iterations", "hash");
   private static final Pattern HEX = Pattern.compile("[0-9a-f]*");

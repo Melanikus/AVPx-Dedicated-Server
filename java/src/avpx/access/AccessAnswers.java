@@ -23,7 +23,7 @@ public interface AccessAnswers {
         throw new IllegalArgumentException("AccessAnswers.open: a fingerprint, id and name the list has checked");
       }
 
-      return AccessStore.Reply.CLOSED;
+      return approvals.approved(id) ? AccessStore.Reply.APPROVED : AccessStore.Reply.REFUSED;
     };
   }
 }

@@ -389,10 +389,15 @@ public final class SealedRelay implements Relay {
     }
 
     // The limits, in this order: one address, one key, then everyone (spent only after the two above, as for handshakes), then room in
-    // the checks' queue. ask wipes the guess either way; when it isn't reached, it's wiped here
-    if (!guessesFromAnAddress.allows(s.address, now) || !guessesFromAKey.allows(s.player, now) || !everyoneGuesses.take(now)
-        || !checks.ask(s.key, guess)) {
+    // the checks' queue. The one that held is counted by its name, and names the key only if it was the key's own (Cap). ask wipes the
+    // guess either way; when it isn't reached, it's wiped here
+    Cap held = !guessesFromAnAddress.allows(s.address, now) ? Cap.GUESSES_PER_ADDRESS
+        : !guessesFromAKey.allows(s.player, now) ? Cap.GUESSES_PER_KEY
+        : !everyoneGuesses.take(now) || !checks.ask(s.key, guess) ? Cap.GUESSES_FROM_EVERYONE : null;
+
+    if (held != null) {
       Arrays.fill(guess, (char) 0);
+      tripped(held, s.player);
       end(s);
       return refused(26);
     }

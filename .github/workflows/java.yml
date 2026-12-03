@@ -192,7 +192,8 @@ jobs:
           grep -q '^NOT RUN  the list' smoke.out || { echo "the relay-only run didn't say the list's checks were left out"; exit 1; }
           exit "$status"
 
-      # A version 2 relay and its list on one machine ("protocol": 2: approved players only), its static keys made fresh by MakeRelayKeys
+      # A version 2 relay and its list on one machine ("protocol": 2 with "access": "approved": approved players only, legacy since
+      # 2026-12-02, when an open relay became the default; the next step has one), its static keys made fresh by MakeRelayKeys
       # (from the smoke jar, as on a deployed machine), and Smoke --installed against it as the deploy will run it. The way in is the real
       # one, end to end (PO's ruling, 2026-11-09):
       #   1. Smoke makes two fresh players, here, gone with the runner: only their fingerprints are printed, never their keys;
@@ -203,7 +204,7 @@ jobs:
       #      approved: a file the server refused is deleted too, so "it's gone" alone would pass whatever happened to it;
       #   4. Smoke then checks a player nobody approved gets nothing, SmokeV2's pin to crypto-v2.json, and plays a whole game, sealed.
       # Nothing here approves anyone on any real server: no tool for that is in this repository (the owner's rule).
-      - name: A version 2 Java relay and list; access asked, approved by a decisions file, then Smoke --installed (the pin first)
+      - name: A version 2 Java relay and list that approves players (legacy); access asked, approved by a decisions file, then Smoke --installed
         run: |
           dir="$RUNNER_TEMP/smoke-v2"
           mkdir -p "$dir"
@@ -225,7 +226,7 @@ jobs:
           fingerprint=$( { printf 'AVPx servers.cfg line 1\0'; openssl x509 -in "$dir/list-v2.pem" -pubkey -noout | openssl pkey -pubin -outform DER;
             printf "$(printf '%s' "$relay_id" | sed 's/../\\x&/g')"; } | sha256sum | cut -d' ' -f1)
           echo "$fingerprint" | grep -q '^[0-9a-f]\{64\}$' || { echo "the fingerprint wasn't worked out"; exit 1; }
-          printf '{ "region": "saopaulo", "passKey": "%s", "relayAddress": "127.0.0.1", "controlPort": 27500, "relayPorts": "27501-27564",\n  "protocol": 2, "accessFolder": "%s",\n  "list": { "address": "127.0.0.1", "port": 8443, "certFile": "%s", "keyFile": "%s",\n    "relays": [{ "region": "saopaulo", "host": "localhost", "port": 27500 }] },\n%s\n}\n' \
+          printf '{ "region": "saopaulo", "passKey": "%s", "relayAddress": "127.0.0.1", "controlPort": 27500, "relayPorts": "27501-27564",\n  "protocol": 2, "access": "approved", "accessFolder": "%s",\n  "list": { "address": "127.0.0.1", "port": 8443, "certFile": "%s", "keyFile": "%s",\n    "relays": [{ "region": "saopaulo", "host": "localhost", "port": 27500 }] },\n%s\n}\n' \
             "$key" "$access" "$dir/list-v2.pem" "$dir/privkey.pem" "$keys" > "$dir/settings.json"
           sudo install -m 0644 "$dir/settings.json" /etc/avpx/settings.json
           cd "$dir"
@@ -278,6 +279,44 @@ jobs:
           grep -q '^PASS  handshake A for a player nobody approved' smoke.out || { echo "an unapproved player wasn't refused"; exit 1; }
           grep -q '^PASS  handshake A for the joiner' smoke.out || { echo "the approved players' handshakes didn't pass"; exit 1; }
           grep -q '^NOT RUN  the list' smoke.out || { echo "the version 2 run didn't say which list checks were left out"; exit 1; }
+          exit "$status"
+
+      # An open version 2 relay (the default since 2026-12-02: any player's key its ban list doesn't name), relay-only, with its alias
+      # secret made here and its ban list as the deploy puts one (in a folder this user's own, 0700; the file 0600, from deploy/banned.txt),
+      # and Smoke --installed against it exactly as the deploy's health check runs it: no identities file and no approval. A player nobody
+      # approved must FINISH handshake A here, and the whole game is played by two players Smoke makes there and then.
+      - name: An open version 2 Java relay, and Smoke --installed against it as the deploy's health check runs it
+        run: |
+          dir="$RUNNER_TEMP/smoke-open"
+          mkdir -p "$dir"
+          state="$RUNNER_TEMP/smoke-open-state"
+          mkdir -m 0700 "$state"
+          install -m 0600 deploy/banned.txt "$state/banned.txt"
+          key=$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')
+          alias=$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')
+          # MakeRelayKeys' output holds the relay's secret: kept this user's only, for as long as it takes to read the keys
+          (umask 077 && "$JAVA_HOME/bin/java" -cp "$GITHUB_WORKSPACE/java/build/avpx-smoke.jar" avpx.tools.MakeRelayKeys > "$dir/made.txt")
+          keys=$(sed -n '/^"staticKeys": {$/,/^}$/p' "$dir/made.txt")
+          rm -f "$dir/made.txt"
+          printf '{ "region": "saopaulo", "passKey": "%s", "relayAddress": "127.0.0.1", "controlPort": 27500, "relayPorts": "27501-27564",\n  "protocol": 2, "aliasKey": "%s", "banList": "%s",\n%s\n}\n' \
+            "$key" "$alias" "$state/banned.txt" "$keys" > "$dir/settings.json"
+          sudo install -m 0644 "$dir/settings.json" /etc/avpx/settings.json
+          cd "$dir"
+          "$JAVA_HOME/bin/java" -jar "$GITHUB_WORKSPACE/java/build/avpx-server.jar" > server.out 2>&1 &
+          server=$!
+          status=0
+          "$JAVA_HOME/bin/java" -jar "$GITHUB_WORKSPACE/java/build/avpx-smoke.jar" --installed > smoke.out 2>&1 || status=$?
+          kill "$server"
+          wait "$server" || true
+          cat smoke.out
+          echo "----- what the open server wrote to its screen"
+          cat server.out
+          grep -q '^PASS  the pin' smoke.out || { echo "the open run didn't pass its pin to crypto-v2.json"; exit 1; }
+          grep -q '^PASS  handshake A for a player nobody approved, on an open relay' smoke.out || { echo "the open relay didn't take a player nobody approved"; exit 1; }
+          grep -q '^PASS  both hellos, sealed, and a sealed READY' smoke.out || { echo "the whole game didn't go through the open relay"; exit 1; }
+          if grep -q '^FAIL' smoke.out; then echo "a check failed"; exit 1; fi
+          grep -q 'open to any player' server.out || { echo "the server didn't say it's open"; exit 1; }
+          grep -q 'ban list: read, 0 keys banned' server.out || { echo "the server didn't read its ban list"; exit 1; }
           exit "$status"
 
   # The rows in shares, side by side: at 220 rows one job no longer fit its 45 minutes, and a cancelled job proves no row

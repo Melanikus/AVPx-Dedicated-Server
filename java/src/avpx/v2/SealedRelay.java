@@ -398,7 +398,10 @@ public final class SealedRelay implements Relay {
 
     // The limits, in this order: one address, one key, one network, then everyone (spent only after those, as for handshakes), then room in
     // the checks' queue. The one that held is counted by its name, and names the key only if it was the key's own (Cap). ask wipes the
-    // guess either way; when it isn't reached, it's wiped here
+    // guess either way; when it isn't reached, it's wiped here. (Added 2026-12-03: a guess that finds the queue full has spent everyone's
+    // token all the same, so right after a start it can put the next guess back by one token's time, 2.5 s. It did so before that day
+    // too, and it is minor. To change it, ask checks.waiting() < PasswordChecks.MOST_WAITING before taking the token: only this thread
+    // adds to the queue.)
     Cap held = !guessesFromAnAddress.allows(s.address, now) ? Cap.GUESSES_PER_ADDRESS
         : !guessesFromAKey.allows(s.player, now) ? Cap.GUESSES_PER_KEY
         : !guessesFromANetwork.allows(Networks.of(s.address), now) ? Cap.GUESSES_PER_NETWORK

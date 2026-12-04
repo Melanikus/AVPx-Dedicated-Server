@@ -132,13 +132,14 @@ public final class PasswordChecksTest {
     });
 
     // On that same machine a warm check takes about 1.1 s of its one core. Everyone's guesses together (SealedRelay.Limits'
-    // everyoneGuessRate) are what keep the checks from taking the whole core, which also carries every game's traffic: at the rate allowed,
-    // the checks must take less than the core, or guessing alone could starve the relay.
-    test("everyone's guesses at the rate allowed keep the checks under one core on the smallest machine measured", () -> {
+    // everyoneGuessRate) are what keep the checks from taking the core, which also carries every game's traffic: at the rate allowed, the
+    // checks must take half of the core or less, as SealedRelay.Limits says, so guessing alone can never starve the games. (Modified
+    // 2026-12-03: the bar was the whole core, which a rate of 0.9 would have passed.)
+    test("everyone's guesses at the rate allowed keep the checks to half of the core or less on the smallest machine measured", () -> {
       double warmSeconds = 1.1;
       double rate = new SealedRelay.Limits().everyoneGuessRate;
       double share = rate * warmSeconds;
-      ok(share < 1, "guesses at " + rate + " a second take " + Math.round(share * 100) + "% of the core");
+      ok(share <= 0.5, "guesses at " + rate + " a second take " + Math.round(share * 100) + "% of the core, and half is the most");
     });
 
     test("a check that throws (nothing Settings takes can make one) writes Fatal's line, never the guess, and tells the server; the "

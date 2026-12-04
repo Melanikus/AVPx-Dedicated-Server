@@ -161,6 +161,9 @@ secrets() {
 # and sizes every 2,000 (the "stats" in each sample), every 1,000th clause and the last 200 kept, and its RESULT lines passed on. That
 # shows which clause shapes grow. ProVerif's exit code goes in "$1.code", as variant reads it. (The round 7 branch looked the run up by
 # its command line, which timeout's shares, so a sample could be timeout's; here it's the one process named proverif.)
+# Round 10 (branch proofs-measure-10, 2026-12-03): the awk also passes on the OCaml runtime's heap lines (OCAMLRUNPARAM v=0x04), and
+# ProVerif's count lines if it writes any (with PROOFS_RULES it doesn't: the stats' lines= is then the count, of the clauses shown), so
+# every sample has its last heap line and the share of clause bytes inside names' arguments, and every heap line is shown at the end.
 measured_run() {
   f=$1; lab=$2
   rm -f "$f.code" "$f.stats" "$f.kept"
@@ -182,11 +185,13 @@ measured_run() {
     fi
     count=$(grep -a 'rules inserted' "$f.out" 2> /dev/null | tail -n 1 || true)
     stat=$(tail -n 1 "$f.stats" 2> /dev/null || true)
-    echo "  sample $lab: $(( $(date +%s) - start ))s ${mem:-no_proverif} ${count}${stat}"
+    heap=$(grep -a -i 'heap' "$f.out" 2> /dev/null | tail -n 1 || true)
+    echo "  sample $lab: $(( $(date +%s) - start ))s ${mem:-no_proverif} ${count} ${stat} ${heap}"
   done
   wait "$bg" 2> /dev/null || true
   [ -s "$f.code" ] || echo 1 > "$f.code"
   if [ -s "$f.kept" ]; then sed 's/^/  kept: /' "$f.kept" | head -c 2000000; fi
+  grep -a -i 'heap' "$f.out" 2> /dev/null | sed 's/^/  heap: /' | tail -n 200 || true
 }
 
 # One run: the model, the variant's name, the sed edits that make it (or nothing), which query (0 for every one, w for pqik-open's weak
@@ -204,6 +209,17 @@ variant() {
   if [ "$names" = yes ]; then label="$label, names"; fi
   file="$work/$model-q$only-$name.pv"
   if [ -n "$edits" ]; then sed "$edits" "$here/$model.pv" > "$file.whole"; else cp "$here/$model.pv" "$file.whole"; fi
+  # MEASURING ONLY (round 10): PROOFS_RELAY_NAMES=1 gives the relay's four fresh names only epub as argument (ProVerif's "new a[x]"),
+  # in place of every field of A1 the relay took. Each of the four lines must change exactly once, or this run fails. Fewer arguments
+  # can only lose precision ("cannot be proved", a fail), never soundness.
+  if [ -n "${PROOFS_RELAY_NAMES:-}" ]; then
+    sed 's/^  new re: exponent;$/  new re[epub]: exponent;/; s/^  new r2: coins;$/  new r2[epub]: coins;/; s/^  new r3: coins;$/  new r3[epub]: coins;/; s/^  new sid: bitstring;$/  new sid[epub]: bitstring;/' "$file.whole" > "$file.relay"
+    for n in 're\[epub\]: exponent' 'r2\[epub\]: coins' 'r3\[epub\]: coins' 'sid\[epub\]: bitstring'; do
+      if [ "$(grep -c "^  new $n;\$" "$file.relay")" -ne 1 ]; then echo "FAIL  $label: PROOFS_RELAY_NAMES found no single line for $n"; failed=1; return 0; fi
+    done
+    mv "$file.relay" "$file.whole"
+    label="$label, relay names on epub"
+  fi
 
   # names: every "new x: t" becomes "new x[]: t". At least 4 lines must change, or the model has moved on and this would prove nothing
   if [ "$names" = yes ]; then

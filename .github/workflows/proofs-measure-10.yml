@@ -1,18 +1,24 @@
-# MEASURING ONLY (written 2026-12-03 for AVPx Dedicated Server; branch proofs-measure-9, never merged, never the real Proofs). One
-# group that ran out of its 14 GiB in rounds 6, 8 and 9 alike, pqik-q2-dh-broken, run exactly as the real Proofs runs it (proofs.yml's
-# install, run.sh, 300 minutes, 14 GiB), measured twice:
-# - counts: every 30 seconds, ProVerif's memory (its address space, which the limit holds, and what's in use) and its own last count
-#   line (rules inserted, base, queue), so the growth that runs it out of memory shows, and how fast;
-# - rules: ProVerif shows every clause it makes, summarised by proofs/measure-clauses.awk: which clause shapes grow, so a declaration
-#   ProVerif checks itself (a nounif, or a selection) can be aimed at them.
-# And, read only, what this runner's apt knows of snapshots: nothing is fetched from any snapshot service. The install's step shows,
-# in each job's log, that the runner's apt takes --error-on=any.
+# MEASURING ONLY (written 2026-12-03 for AVPx Dedicated Server; branch proofs-measure-10, never merged, never the real Proofs). The
+# group round 9 measured, pqik-q2-dh-broken, run exactly as the real Proofs runs it (proofs.yml's install, run.sh, 300 minutes, 14 GiB),
+# three ways. Each shows every clause's size (proofs/measure-clauses.awk) and, now, how much of it is names' arguments; how many
+# clauses ProVerif has shown, and its memory, every 30 seconds; and the OCaml runtime's own line each time it grows or shrinks its heap
+# (OCAMLRUNPARAM v=0x04, written to the error stream, which the awk passes on):
+# - as-written: as round 9, with those measures;
+# - relay-names-epub: the relay's four fresh names (re, r2, r3, sid) given only epub as argument (PROOFS_RELAY_NAMES=1), where
+#   ProVerif by default gives them every field of A1 the relay took. Round 9's clauses were big (about 50 KB) from its first 30 seconds,
+#   and never grew; the model says most of that is those arguments, repeated in every later term;
+# - gc-o40: as written, with the OCaml runtime's heap slack cut from its default 120 to 40 (OCAMLRUNPARAM o=40): more time collecting,
+#   less memory held. Round 9 ended with no new rule for two minutes while its memory grew by 5 GB.
+# The ways that change nothing in ProVerif's logic (as-written, gc-o40) can't change an answer; relay-names-epub changes only what
+# ProVerif's manual says a name's arguments are for, "the performance and precision of the analysis" (2.05, section 6.7.2, p. 120).
+# Fewer name arguments can only lose precision, never soundness: a query ProVerif then can't prove reads "cannot be proved", which
+# fails wherever an answer is required; it never makes a false query true.
 # Nothing here proves or disproves anything about the protocol; it only measures. The real check is proofs.yml.
-name: Proofs, measured 9
+name: Proofs, measured 10
 
 on:
   push:
-    branches: [proofs-measure-9]
+    branches: [proofs-measure-10]
   workflow_dispatch:
 
 permissions:
@@ -20,7 +26,7 @@ permissions:
 
 jobs:
   measure:
-    name: "measured: ${{ matrix.group }} ${{ matrix.mode }}"
+    name: "measured: ${{ matrix.group }} ${{ matrix.way }}"
     runs-on: ubuntu-24.04
     # As the real Proofs: one run of at most 300 minutes, and the build, inside GitHub's 360 minutes a job
     timeout-minutes: 330
@@ -28,7 +34,7 @@ jobs:
       fail-fast: false
       matrix:
         group: [pqik-q2-dh-broken]
-        mode: [counts, rules]
+        way: [as-written, relay-names-epub, gc-o40]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -38,26 +44,6 @@ jobs:
           free -m
           nproc
           ulimit -a
-      # Read only: apt's version, and whatever its changelog, configuration, sources, libraries and manual say of snapshots. Nothing
-      # here reaches the network. A line that finds nothing says so, and the step never fails for it.
-      - name: What this runner's apt knows of snapshots (read only, nothing is fetched)
-        run: |
-          set +e
-          set +o pipefail
-          apt-get --version | sed -n 1p
-          for f in /usr/share/doc/apt/changelog.gz /usr/share/doc/apt/changelog.Debian.gz; do
-            if [ -r "$f" ]; then echo "$f:"; zcat "$f" | grep -n -i snapshot | sed -n 1,30p; fi
-          done
-          echo "apt's configuration:"
-          apt-config dump | grep -i snapshot || echo "  it names no snapshot setting"
-          echo "the runner's own apt sources and settings:"
-          grep -rn -i snapshot /etc/apt/ || echo "  nothing under /etc/apt names a snapshot"
-          echo "apt's libraries:"
-          for l in /usr/lib/x86_64-linux-gnu/libapt-private.so.* /usr/lib/x86_64-linux-gnu/libapt-pkg.so.*; do
-            if [ -f "$l" ]; then echo "$l:"; strings "$l" | grep -i snapshot | sort -u | sed -n 1,30p; fi
-          done
-          echo "apt-get's manual:"
-          man apt-get 2> /dev/null | grep -n -i -B 1 -A 4 snapshot || echo "  no manual page on this runner, or it says nothing of snapshots"
       # The install, word for word as proofs.yml's groups job has it (its comments say why each check is there)
       # OCaml from Ubuntu's archive, through apt sources of this check's own (modified 2026-12-03 for AVPx Dedicated Server). One
       # runner of a 2026-12-03 run had no Ubuntu source at all, only Microsoft's, so "Unable to locate package ocaml-nox" and its group
@@ -129,10 +115,17 @@ jobs:
       - name: The one group, measured
         env:
           GROUP: ${{ matrix.group }}
-          MODE: ${{ matrix.mode }}
+          WAY: ${{ matrix.way }}
           PROOFS_RUN_MINUTES: 300
           PROOFS_MEMORY_GIB: 14
           PROOFS_SAMPLE_SECONDS: 30
         run: |
-          if [ "$MODE" = rules ]; then export PROOFS_RULES=1; fi
+          export PROOFS_RULES=1
+          case "$WAY" in
+            as-written) export OCAMLRUNPARAM=v=0x04 ;;
+            relay-names-epub) export OCAMLRUNPARAM=v=0x04 PROOFS_RELAY_NAMES=1 ;;
+            gc-o40) export OCAMLRUNPARAM=o=40,v=0x04 ;;
+            *) echo "no such way: $WAY"; exit 1 ;;
+          esac
+          echo "OCAMLRUNPARAM=$OCAMLRUNPARAM PROOFS_RELAY_NAMES=${PROOFS_RELAY_NAMES:-}"
           sh proofs/run.sh "$GROUP"

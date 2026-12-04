@@ -51,8 +51,10 @@
 #                                                                                       relay's own check, true in every variant; its
 #                                                                                       weak secret, an equivalence, "cannot be proved",
 #                                                                                       as ProVerif never says an equivalence is false)
-# And two more, each the positive control of a query no broken half touches (added 2026-12-02):
+# And more, each the positive control of a query, or a case of one, that no broken half touches (added 2026-12-02 and 2026-12-03):
 #   unbanned       pqik-open with its ban lines (BAN) taken out                         queries 4 and 5 false: the banned IDs are taken
+#   theirs         pqik-open's query 3 asked of the ID the player sends the attacker's  false: the attacker gets that ID, so its relay
+#                  own relay (added 2026-12-03)                                         is shown to be played on
 #   linked         alias.pv with server 1's alias secret given away (LINKED)            "cannot be proved": its alias is then matched
 #   known          playerid.pv with each install id given away (KNOWN, added            "cannot be proved": the ID for server 2 is then
 #                  2026-12-03)                                                          worked out
@@ -69,10 +71,10 @@ minutes=${PROOFS_RUN_MINUTES:-60}
 gib=${PROOFS_MEMORY_GIB:-14}
 
 # EVERY QUERY IS IN A GROUP (2026-11-10). The queries are written once, here, and each has the four variants: proofs.yml's
-# matrix must be exactly the groups this makes (its first job checks that, with --groups), and the models must be exactly these three
-# with exactly these many queries. So a model or a query added later, or a group dropped from the matrix, can't sit unproved while the
-# check stays green: each fails it until it's given its place here, its block below, and its place in the matrix. And a group that runs
-# nothing fails (at the end), so a group named here with no block can't pass either.
+# matrix must be exactly the groups this makes (its first job checks that, with --groups), and the models must be exactly the six named
+# below, with exactly these many queries. So a model or a query added later, or a group dropped from the matrix, can't sit unproved
+# while the check stays green: each fails it until it's given its place here, its block below, and its place in the matrix. And a group
+# that runs nothing fails (at the end), so a group named here with no block can't pass either.
 queries='pqnk pqik-q1 pqik-q2 pqik-q3 pqxx-q1 pqxx-q2 pqxx-q3 pqxx-q4 pqik-open-q1 pqik-open-q2 pqik-open-q3 pqik-open-q4 pqik-open-q5 pqik-open-w'
 kinds='as-written dh-broken kem-broken both-broken'
 groups=''
@@ -80,7 +82,7 @@ for q in $queries; do
   for k in $kinds; do groups="$groups $q-$k"; done
 done
 # The positive controls that aren't a broken half, and alias.pv and playerid.pv, which have none (THE VARIANTS, above)
-groups="$groups pqik-open-q4-unbanned pqik-open-q5-unbanned alias-as-written alias-linked playerid-as-written playerid-known"
+groups="$groups pqik-open-q3-theirs pqik-open-q4-unbanned pqik-open-q5-unbanned alias-as-written alias-linked playerid-as-written playerid-known"
 queries="$queries alias playerid"
 groups=${groups# }
 if [ "$group" = --groups ]; then echo "$groups"; exit 0; fi
@@ -93,6 +95,9 @@ done
 # pqik-open's weak secret is a line of its own, switched on only in its group (pqik-open-w), and alias.pv's and playerid.pv's
 # equivalence is each one's one choice
 if [ "$(grep -c '^(\*WEAK weaksecret pw\. WEAK\*)$' "$here/pqik-open.pv")" != 1 ]; then echo 'proofs: pqik-open.pv has no single weak secret line'; exit 1; fi
+# and pqik-open's query 3 is one line, the one its positive control (theirs, below) asks of the attacker's relay in its place
+q3ours='query attacker(pidOf(inst, fpOf(exp(g, sdh), kemPub(skem)))).'
+if [ "$(grep -c -x -F "$q3ours" "$here/pqik-open.pv")" != 1 ]; then echo "proofs: pqik-open.pv has no single line $q3ours"; exit 1; fi
 for m in alias playerid; do
   if [ "$(grep -c 'choice\[' "$here/$m.pv")" != 1 ]; then echo "proofs: $m.pv has no single choice"; exit 1; fi
 done
@@ -104,7 +109,7 @@ if [ "$gib" -lt 1 ] || [ "$gib" -gt 2048 ]; then echo 'proofs: PROOFS_MEMORY_GIB
 case "$group" in ''|*[!a-z0-9-]*) group=not-a-group ;; esac
 case " all $queries $groups " in
   *" $group "*) ;;
-  *) echo 'proofs: the group is one of --groups (a query and a variant, as pqxx-q3-dh-broken), a query (pqnk, pqik-q1 to pqik-q3, pqxx-q1 to pqxx-q4), or none for all of them'; exit 2 ;;
+  *) echo 'proofs: the group is one of --groups (a query and a variant, as pqxx-q3-dh-broken), a query (pqnk, pqik-q1 to pqik-q3, pqxx-q1 to pqxx-q4, pqik-open-q1 to pqik-open-q5, pqik-open-w, alias, playerid), or none for all of them'; exit 2 ;;
 esac
 
 work=$(mktemp -d)
@@ -316,6 +321,11 @@ for q in 1 3; do
   variant pqik-open kem-broken "$kem" "$q" yes 'true'
   variant pqik-open both-broken "$dh; $kem" "$q" yes 'false'
 done
+# Query 3's positive control, theirs (added 2026-12-03): the same query asked of the ID the player sends the attacker's own relay
+# (exp(g, adh), kemPub(akem)), which the attacker opens as that relay, so it must be false. If the attacker's relay were never played
+# on (its sessions dead, its keys made private), query 3 would be true for nothing, and this would say so. The line is checked above.
+theirs='s/^query attacker(pidOf(inst, fpOf(exp(g, sdh), kemPub(skem))))\.$/query attacker(pidOf(inst, fpOf(exp(g, adh), kemPub(akem))))./'
+variant pqik-open theirs "$theirs" 3 yes 'false'
 variant pqik-open as-written '' 2 no 'true'
 variant pqik-open dh-broken "$dh" 2 no 'true'
 variant pqik-open kem-broken "$kem" 2 no 'true'

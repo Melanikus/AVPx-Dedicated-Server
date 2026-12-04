@@ -1,6 +1,7 @@
 package avpx;
 
 import avpx.crypto.MlKem;
+import avpx.crypto.Pbkdf2;
 import avpx.crypto.P384;
 import avpx.list.Json;
 import avpx.list.Listings;
@@ -70,9 +71,9 @@ import java.util.regex.Pattern;
 //   mlkemSeed      its ML-KEM-1024 key's seed, FIPS 203's d then z   128 hex digits: the key pair is made from it each start
 //
 // The password (optional, added 2026-12-02: a server only for those who know it): never the password itself, only its
-// PBKDF2-HMAC-SHA256 hash (Java SE's own), which java/tools/MakePassword.java makes from the password the operator types:
+// PBKDF2-HMAC-SHA256 hash (Java SE's own), which java/tools/MakeRelayPassword.java makes from the password the operator types:
 //   salt           16 random bytes, new for each password            32 hex digits, small letters, not all 0
-//   iterations     how many rounds PBKDF2 runs                       100,000 to 10,000,000
+//   iterations     how many rounds PBKDF2 runs                       100,000 to 600,000 (what the tool makes)
 //   hash           PBKDF2's 32 bytes for the password and salt       64 hex digits, small letters, not all 0
 //
 // The list:
@@ -82,9 +83,12 @@ import java.util.regex.Pattern;
 //   keyFile        its private key, PEM                              a path; required
 //   relays         every relay the list knows, 1 to 16 of them:      required, and must name this machine's own region
 //                  { region, host (its DNS name, never an address), port (its control port), passKey (that relay's pass key),
-//                    p384 and mlkem (a version 2 relay's static PUBLIC keys, 194 and 3,136 hex digits, both or neither) }.
+//                    p384 and mlkem (a version 2 relay's static PUBLIC keys, 194 and 3,136 hex digits, both or neither),
+//                    password (1 when that version 2 relay asks every player for its password, as its own settings say: it must
+//                    match them, or its players are never asked, or asked for nothing; 0, or left out, when it doesn't) }.
 //                  This machine's own relay leaves passKey out: it's the passKey above, so the one secret is written once. It leaves
 //                  p384 and mlkem out too: with protocol 2 they're the public halves of staticKeys above, and with 1 it has none.
+//                  And it leaves password out: it asks for one exactly when "password" above is given.
 //                  Another version 2 relay's come from MakeRelayKeys's PUBLIC lines, run on that relay. Each is checked as a key
 //                  before anything starts: the P-384 key a point on the curve, the ML-KEM key FIPS 203's modulus check. GET
 //                  /v1/relay-keys gives a game exactly these (CRYPTO.md section 12.1).
@@ -97,7 +101,7 @@ public final class Settings {
   private static final Set<String> PASSWORD_NAMES = Set.of("salt", "iterations", "hash");
   private static final Pattern HEX = Pattern.compile("[0-9a-f]*");
   private static final Set<String> LIST_NAMES = Set.of("address", "port", "certFile", "keyFile", "relays");
-  private static final Set<String> RELAY_NAMES = Set.of("region", "host", "port", "passKey", "p384", "mlkem");
+  private static final Set<String> RELAY_NAMES = Set.of("region", "host", "port", "passKey", "p384", "mlkem", "password");
 
   private static final String DEFAULT_ADDRESS = "0.0.0.0";
   private static final int DEFAULT_CONTROL_PORT = 27500;
@@ -109,14 +113,18 @@ public final class Settings {
   private static final int MOST_HOST_LENGTH = 63;
   private static final int MOST_PATH_LENGTH = 260;
   // 16 relays, each with every field at its longest and both public keys (15 of them: the list's own takes its keys from staticKeys),
-  // and every other setting at its longest, come to 55,359 bytes written with no spaces. 64 KB leaves room for the spaces and line ends
-  // a person puts in (SettingsTest.java checks both fit).
+  // each with "password": 1, and every other setting at its longest, come to 55,552 bytes written with no spaces. 64 KB leaves room for
+  // the spaces and line ends a person puts in (SettingsTest.java checks both fit).
   private static final int MOST_SETTINGS_BYTES = 64 * 1024;
   private static final int MOST_NAME_SHOWN = 40;
   public static final int PASSWORD_SALT_BYTES = 16;
-  public static final int PASSWORD_HASH_BYTES = 32;
+  // PBKDF2-HMAC-SHA-256's one block, as Pbkdf2.java makes it: written once, there (CODING-STANDARD rule 9)
+  public static final int PASSWORD_HASH_BYTES = Pbkdf2.HASH_BYTES;
   public static final int LEAST_PASSWORD_ITERATIONS = 100_000;
-  public static final int MOST_PASSWORD_ITERATIONS = 10_000_000;
+  // At most what MakeRelayPassword makes: one check is about 116 ms on a fast desktop (i9-13900HX, measured 2026-12-03) and some times
+  // that on a small server. The checks' queue holds 8 and one runs (PasswordChecks), so a friend waits at most nine checks, which must
+  // stay well inside the 15 s a session has to hold a game (SealedRelay.Limits.gameWithinMilliseconds), or it ends before the game opens
+  public static final int MOST_PASSWORD_ITERATIONS = 600_000;
 
   // The file's own object, the list's object in it, the list of relays in that, and each relay's object
   private static final int FILE_DEPTH = 4;
@@ -302,8 +310,10 @@ public final class Settings {
 
   // A key's bytes, from exactly 2 hex digits (small letters) for each, and never all 0
   private static byte[] keyBytes(Object value, String name, int bytes) throws Refused {
-    if (!(value instanceof String text) || text.length() != 2 * bytes || !HEX.matcher(text).matches() || ALL_ZERO.matcher(text).matches()) {
-      throw new Refused(name + " must be " + (2 * bytes) + " hex digits, small letters, and not all 0 (java/tools/MakeRelayKeys.java makes it)");
+    if (!(value instanceof String text) || text.length() != 2 * bytes || !HEX.matcher(text).matches()
+        || ALL_ZERO.matcher(text).matches()) {
+      throw new Refused(name + " must be " + (2 * bytes) + " hex digits, small letters, and not all 0 (java/tools/MakeRelayKeys.java "
+          + "makes it)");
     }
 
     return HexFormat.of().parseHex(text);
@@ -345,7 +355,7 @@ public final class Settings {
   // Bytes from exactly 2 hex digits (small letters) for each, never all 0
   private static byte[] passwordBytes(Object value, String name, int bytes) throws Refused {
     if (!(value instanceof String text) || text.length() != 2 * bytes || !HEX.matcher(text).matches() || ALL_ZERO.matcher(text).matches()) {
-      throw new Refused(name + " must be " + (2 * bytes) + " hex digits, small letters, and not all 0 (java/tools/MakePassword.java "
+      throw new Refused(name + " must be " + (2 * bytes) + " hex digits, small letters, and not all 0 (java/tools/MakeRelayPassword.java "
           + "makes it)");
     }
 
@@ -357,7 +367,7 @@ public final class Settings {
     Map<String, Object> given = value instanceof Map ? Json.object(value) : null;
 
     if (given == null) {
-      throw new Refused("password must be an object: java/tools/MakePassword.java makes it");
+      throw new Refused("password must be an object: java/tools/MakeRelayPassword.java makes it");
     }
 
     onlyKnown(given, PASSWORD_NAMES, " in password");
@@ -365,7 +375,8 @@ public final class Settings {
     Object rounds = given.get("iterations");
 
     if (!(rounds instanceof Long n) || n < LEAST_PASSWORD_ITERATIONS || n > MOST_PASSWORD_ITERATIONS) {
-      throw new Refused("password.iterations must be a whole number from " + LEAST_PASSWORD_ITERATIONS + " to " + MOST_PASSWORD_ITERATIONS);
+      throw new Refused("password.iterations must be a whole number from " + LEAST_PASSWORD_ITERATIONS + " to " + MOST_PASSWORD_ITERATIONS
+          + ": more would keep a friend waiting behind the other checks past the time a session has to hold a game");
     }
 
     byte[] hash = passwordBytes(given.get("hash"), "password.hash", PASSWORD_HASH_BYTES);
@@ -421,8 +432,29 @@ public final class Settings {
     return text;
   }
 
-  // ownKeys: this machine's own relay's static keys with protocol 2, or null with protocol 1
-  private static ListSettings parseList(Object value, String ownRegion, byte[] ownKey, HandshakeA.RelayKeys ownKeys) throws Refused {
+  // Another relay's "password" in list.relays: 1 when it asks every player for its password, 0 or left out when it doesn't. Only a
+  // version 2 relay can ask: the password travels in its sealed channel (CRYPTO.md section 7), and a version 1 relay has none
+  private static boolean asksForPassword(Map<String, Object> r, String where, boolean version2) throws Refused {
+    if (!r.containsKey("password")) {
+      return false;
+    }
+
+    if (!(r.get("password") instanceof Long n) || (n != 0 && n != 1)) {
+      throw new Refused(where + ".password must be 1 (that relay asks every player for its password) or 0 (it doesn't)");
+    }
+
+    if (n == 1 && !version2) {
+      throw new Refused(where + ".password is for a version 2 relay (one with p384 and mlkem): a version 1 relay has no sealed channel "
+          + "to carry it");
+    }
+
+    return n == 1;
+  }
+
+  // ownKeys: this machine's own relay's static keys with protocol 2, or null with protocol 1. ownAsks: whether it asks every player for
+  // its password (its "password" is given)
+  private static ListSettings parseList(Object value, String ownRegion, byte[] ownKey, HandshakeA.RelayKeys ownKeys, boolean ownAsks)
+      throws Refused {
     Map<String, Object> given = Json.object(value);
 
     if (given == null) {
@@ -461,6 +493,11 @@ public final class Settings {
             + "staticKeys above)");
       }
 
+      if (own && r.containsKey("password")) {
+        throw new Refused(where + " is this machine's own relay, so it leaves password out (it asks for one when \"password\" above "
+            + "is given)");
+      }
+
       String itsHost = host(r.get("host"), where + ".host");
       int itsPort = port(r.get("port"), where + ".port", 1);
       byte[] itsKey = own ? ownKey.clone() : passKey(r.get("passKey"), where + ".passKey");
@@ -471,7 +508,8 @@ public final class Settings {
         throw new Refused("list.relays must name each region once");
       }
 
-      out.add(new Listings.Relay(itsRegion, itsHost, itsPort, itsKey, itsPublic[0], itsPublic[1]));
+      boolean itsPassword = own ? ownAsks : asksForPassword(r, where, itsPublic[0] != null);
+      out.add(new Listings.Relay(itsRegion, itsHost, itsPort, itsKey, itsPublic[0], itsPublic[1], itsPassword));
     }
 
     if (!regions.contains(ownRegion)) {
@@ -611,7 +649,7 @@ public final class Settings {
     }
 
     Password password = given.containsKey("password") ? password(given.get("password")) : null;
-    ListSettings list = given.containsKey("list") ? parseList(given.get("list"), ownRegion, ownKey, keys) : null;
+    ListSettings list = given.containsKey("list") ? parseList(given.get("list"), ownRegion, ownKey, keys, password != null) : null;
     return new Settings(ownRegion, ownKey, relayAddress, controlPort, relayPorts, logFile, protocol, keys, open, accessFolder, banList,
         aliasKey, password, list);
   }

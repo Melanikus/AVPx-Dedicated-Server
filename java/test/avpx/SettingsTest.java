@@ -15,6 +15,8 @@ import avpx.testing.ScriptedRandom;
 import avpx.testing.Stringify;
 import avpx.v2.HandshakeA;
 import avpx.v2.Identity;
+import avpx.v2.OpenApprovals;
+import avpx.v2.SealedRelay;
 import java.io.OutputStream;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
@@ -327,9 +329,43 @@ public final class SettingsTest {
       refused(with(two, "password", with(pw, "hash", "00".repeat(32))), "a hash of all 0");
       refused(with(two, "password", with(pw, "iterations", 99999)), "99,999 rounds");
       same(parse(with(two, "password", with(pw, "iterations", 100000))).password().iterations(), 100000, "100,000 is the least");
-      same(parse(with(two, "password", with(pw, "iterations", 10000000))).password().iterations(), 10000000, "10,000,000 the most");
-      refused(with(two, "password", with(pw, "iterations", 10000001)), "one round more");
+      same(parse(with(two, "password", with(pw, "iterations", 600000))).password().iterations(), 600000,
+          "600,000 the most: what the tool makes, and what keeps the checks' queue inside the 15 s a session has to hold a game");
+      throwsWith(() -> parse(with(two, "password", with(pw, "iterations", 600001))), "a friend", "one round more, refused saying why");
+      refused(with(two, "password", with(pw, "iterations", 10000000)), "10,000,000, the old most");
       refused(with(two, "password", with(pw, "iterations", "600000")), "rounds written as text");
+    });
+
+    // The checks' thread a password relay starts is a daemon, waiting for guesses: it ends with the tests, as with the server
+    test("a version 2 relay the server makes asks for a password exactly when its settings hold one (Main.sealedRelay)", () -> {
+      Map<String, Object> two = with(relayOnly(), "protocol", 2, "staticKeys", v2Keys(), "access", "open", "aliasKey", ALIAS_KEY);
+      Map<String, Object> pw = object("salt", "a1".repeat(16), "iterations", 100000, "hash", "b2".repeat(32));
+      ok(!Main.sealedRelay(parse(two), new OpenApprovals(), line -> { }, () -> { }, 0).asksForPassword(),
+          "no password in its settings: it asks for none");
+      ok(Main.sealedRelay(parse(with(two, "password", pw)), new OpenApprovals(), line -> { }, () -> { }, 0).asksForPassword(),
+          "a password in its settings: it asks every session for it");
+    });
+
+    test("list.relays: another version 2 relay's \"password\" is 1 when it asks for one, 0 or left out when it doesn't; this machine's "
+        + "own relay's comes from its own password setting, and is never written there", () -> {
+      HexFormat hex = HexFormat.of();
+      String parisP384 = hex.formatHex(P384.encode((ECPublicKey) P384.generate(ScriptedRandom.seeded(50)).getPublic()));
+      String parisKem = hex.formatHex(MlKem.encode(MlKem.fromSeed(hex.parseHex("4d".repeat(64))).getPublic()));
+      Map<String, Object> paris2 = with(paris(), "p384", parisP384, "mlkem", parisKem);
+      same(parse(relaysWith(List.of(own(), with(paris2, "password", 1)))).list().relays().get(1).password(), true, "1: it asks");
+      same(parse(relaysWith(List.of(own(), with(paris2, "password", 0)))).list().relays().get(1).password(), false, "0: it doesn't");
+      same(parse(relaysWith(List.of(own(), paris2))).list().relays().get(1).password(), false, "left out: it doesn't");
+      refused(relaysWith(List.of(own(), with(paris2, "password", 2))), "2");
+      refused(relaysWith(List.of(own(), with(paris2, "password", "1"))), "1 written as text");
+      throwsWith(() -> parse(relaysWith(List.of(own(), with(paris(), "password", 1)))), "version 2",
+          "a version 1 relay, which has no sealed channel to carry one");
+      throwsWith(() -> parse(relaysWith(List.of(with(own(), "password", 0), paris2))), "own relay", "this machine's own, with it written");
+
+      Map<String, Object> pw = object("salt", "a1".repeat(16), "iterations", 600000, "hash", "b2".repeat(32));
+      Map<String, Object> own2 = with(relaysWith(List.of(own(), paris2)), "protocol", 2, "staticKeys", v2Keys(), "access", "approved",
+          "accessFolder", ACCESS);
+      same(parse(own2).list().relays().get(0).password(), false, "the list's own relay with no password set: it asks for none");
+      same(parse(with(own2, "password", pw)).list().relays().get(0).password(), true, "with one set: it asks, and the list says so");
     });
 
     test("a version 2 relay's public keys in list.relays: both or neither, each a real key, and the list's own from staticKeys", () -> {
@@ -384,15 +420,15 @@ public final class SettingsTest {
 
       for (int i = 1; i < 16; i++) {
         relays.add(object("region", String.format("region-%09d", i), "host", "h".repeat(60) + String.format("%03d", i), "port", 65535,
-            "passKey", PARIS_KEY, "p384", p384, "mlkem", kem));
+            "passKey", PARIS_KEY, "p384", p384, "mlkem", kem, "password", 1));
       }
 
       Map<String, Object> most = object("region", "virginia-longest", "passKey", KEY, "relayAddress", "255.255.255.255", "controlPort",
           65535, "relayPorts", "61000-64999", "logFile", longPath, "protocol", 2, "staticKeys", keys, "access", "open", "banList", longPath,
-          "aliasKey", ALIAS_KEY, "password", object("salt", "a1".repeat(16), "iterations", 10000000, "hash", "b2".repeat(32)), "list",
+          "aliasKey", ALIAS_KEY, "password", object("salt", "a1".repeat(16), "iterations", 600000, "hash", "b2".repeat(32)), "list",
           object("address", "255.255.255.255", "port", 65535, "certFile", longPath, "keyFile", longPath, "relays", relays));
       String compact = Stringify.text(most);
-      same(compact.length(), 55359, "the worst case Settings.java gives, written with no spaces");
+      same(compact.length(), 55552, "the worst case Settings.java gives, written with no spaces");
       doesNotThrow(() -> Settings.parse(compact.getBytes(StandardCharsets.US_ASCII)), "it's read");
 
       // The same with a line end and 8 spaces after every { and every comma: more than a person writing it by hand would put in

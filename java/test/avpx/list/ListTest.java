@@ -407,11 +407,31 @@ public final class ListTest {
       matches(lines.get(0), "relay keys given 1 times, and 3 times not found", "the counts line counts them");
       ok(!lines.get(0).contains("paris") && !lines.get(0).contains(hex(p384)), "with no region and no key");
 
-      // The worst case: the longest region, and the two keys
-      List<Listings.Relay> longest = List.of(new Listings.Relay("r".repeat(16), "h.example.net", 27500, KEYS.get("paris"), p384, kem));
+      // The worst case: the longest region, the two keys, and "password": 1
+      List<Listings.Relay> longest = List.of(new Listings.Relay("r".repeat(16), "h.example.net", 27500, KEYS.get("paris"), p384, kem,
+          true));
       String text = Json.write(call(listings(longest), "GET", null, "region=" + "r".repeat(16), NOW, "/v1/relay-keys").body());
-      same(text.length(), 3380, "the worst case Routes.java gives");
+      same(text.length(), 3393, "the worst case Routes.java gives");
       ok(text.length() <= Routes.MOST_RELAY_KEYS_BYTES, "under 4 KB");
+    });
+
+    test("GET /v1/relay-keys says \"password\": 1 for a relay that asks every player for one, and leaves it out for one that doesn't "
+        + "(the game asks the player for it before it joins: CRYPTO.md section 7)", () -> {
+      byte[] p384 = bytes(97, 4);
+      byte[] kem = bytes(1568, 9);
+      List<Listings.Relay> relays = new ArrayList<>(RELAYS);
+      relays.set(1, new Listings.Relay("paris", "paris.relay.example.net", 27500, KEYS.get("paris"), p384, kem, true));
+      Listings ours = new Listings(relays, "paris", SeededRandom.of(5), NOW);
+      Map<String, Object> want = new LinkedHashMap<>();
+      want.put("region", "paris");
+      want.put("p384", hex(p384));
+      want.put("mlkem", hex(kem));
+      want.put("password", 1L);
+      same(call(ours, "GET", null, "region=paris", NOW, "/v1/relay-keys").body(), want, "its region, its two keys, then \"password\": 1");
+      same(call(ours, "GET", null, "", NOW, "/v1/relay-keys").body(), want, "the same for the relay this server runs, asked with no query");
+      relays.set(1, new Listings.Relay("paris", "paris.relay.example.net", 27500, KEYS.get("paris"), p384, kem, false));
+      ok(!call(listings(relays), "GET", null, "region=paris", NOW, "/v1/relay-keys").body().containsKey("password"),
+          "one that asks for none: no \"password\" at all, so its answer is the one it always was");
     });
 
     test("GET /v1/relay-keys with no query gives the keys of the relay this same server runs, and only that one (CRYPTO.md 12.2)", () -> {

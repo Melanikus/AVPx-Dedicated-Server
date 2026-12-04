@@ -53,6 +53,12 @@ public final class TokenBucket {
     return true;
   }
 
+  // Gives back amount tokens, for an asking that turned out not to be what the limit is for (a relay's right password: only wrong
+  // guesses spend that limit). Never past burst, so nothing can be saved up by it.
+  public void giveBack(double amount) {
+    tokens = Math.min(burst, tokens + amount);
+  }
+
   // Whether it would be full at now, without taking anything: a full bucket is the same as a new one, so forgetting it loses nothing
   // (PerSender.keepingDrained). A clock that goes back is taken as no time, as in take.
   public boolean full(long now) {

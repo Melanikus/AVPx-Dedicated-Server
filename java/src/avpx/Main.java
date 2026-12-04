@@ -12,6 +12,7 @@ import avpx.relay.RelaySockets;
 import avpx.v2.Alias;
 import avpx.v2.Approvals;
 import avpx.v2.OpenApprovals;
+import avpx.v2.PasswordChecks;
 import avpx.v2.SealedRelay;
 import java.io.IOException;
 import java.nio.file.Path;
@@ -19,6 +20,7 @@ import java.security.SecureRandom;
 import java.time.Instant;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
 
 // AVPx Dedicated Server: a relay, and the list if the settings say so, started together. Written 2026-11-08 by Melanikus for AVPx
 // Dedicated Server, from main.js.
@@ -129,40 +131,11 @@ public final class Main {
       }
     }
 
-    // The relay speaks one protocol: version 1 (PROTOCOL.md), or version 2 (CRYPTO.md: handshake A, then everything sealed, in front of
-    // the same games). Version 2 asks, at each A1, the access store (which Settings.java makes it have when it approves players) or the
-    // open relay's approvals.
-    Relay core;
-
-    if (settings.protocol() == 2) {
-      Approvals approvals = settings.open() ? open : access;
-      core = new SealedRelay(settings.controlPort(), settings.relayPorts(), settings.region(), settings.passKey(), settings.staticKeys(),
-          approvals, RandomBytes.secure(), new SecureRandom(), new RelayCore.Limits(), new SealedRelay.Limits(),
-          System.currentTimeMillis());
-    } else {
-      core = new RelayCore(settings.controlPort(), settings.relayPorts(), settings.region(), settings.passKey(), RandomBytes.secure(),
-          new RelayCore.Limits(), System.currentTimeMillis());
-    }
-
-    Settings.ListSettings listSettings = settings.list();
-    String who = settings.protocol() != 2 ? "" : settings.open() ? ", open to any player's key the ban list doesn't name"
-        : ", approved players only";
-    log.line("server: starting the " + settings.region() + " relay, version " + settings.protocol() + " of the relay's messages, "
-        + settings.relayPorts().length + " relay ports"
-        + who
-        + (listSettings != null ? ", and the list for " + listSettings.relays().size() + " relays" : ", and no list"));
-
-    ListServer list = null;
-    AccessStore store = access;
-    BanList banned = bans;
-
-    // Who answers the list's access requests: the store, or, on an open relay, the ban list at once (AccessAnswers.java)
-    AccessAnswers answers = settings.open() ? AccessAnswers.open(open) : store;
-
     // If the list stops on an error nobody expected (avpx/Fatal.java), or the access store stops (AccessStore.start: its folder is no
     // longer the server's own and 0700, or a turn of its owner's decisions has hung), or the ban list's looks stop (BanList.start: a read
-    // has hung), the relay is told to stop too, and run() gives 1, for systemd to start the server again. They all start before the
-    // relay, so the relay is handed over once it exists, and checked for one that failed in between.
+    // has hung), or a relay's password checks stop (PasswordChecks.start: a check threw), the relay is told to stop too, and run() gives
+    // 1, for systemd to start the server again. They all start before the relay's sockets, so the relay is handed over once it exists,
+    // and checked for one that failed in between.
     AtomicBoolean partFailed = new AtomicBoolean();
     AtomicReference<RelaySockets> relayToStop = new AtomicReference<>();
     Runnable whenPartFails = () -> {
@@ -173,6 +146,36 @@ public final class Main {
         toStop.stopSoon();
       }
     };
+
+    // The relay speaks one protocol: version 1 (PROTOCOL.md), or version 2 (CRYPTO.md: handshake A, then everything sealed, in front of
+    // the same games). Version 2 asks, at each A1, the access store (which Settings.java makes it have when it approves players) or the
+    // open relay's approvals.
+    Relay core;
+
+    if (settings.protocol() == 2) {
+      core = sealedRelay(settings, settings.open() ? open : access, log::line, whenPartFails, System.currentTimeMillis());
+    } else {
+      core = new RelayCore(settings.controlPort(), settings.relayPorts(), settings.region(), settings.passKey(), RandomBytes.secure(),
+          new RelayCore.Limits(), System.currentTimeMillis());
+    }
+
+    Settings.ListSettings listSettings = settings.list();
+    String who = settings.protocol() != 2 ? "" : settings.open() ? ", open to any player's key the ban list doesn't name"
+        : ", approved players only";
+    // the start line's part that says what a relay with a password asks of every player (the phrase only; the password is never logged)
+    String askingPart = settings.password() != null ? ", asking every player for the relay's password" : "";
+    log.line("server: starting the " + settings.region() + " relay, version " + settings.protocol() + " of the relay's messages, "
+        + settings.relayPorts().length + " relay ports"
+        + who
+        + askingPart
+        + (listSettings != null ? ", and the list for " + listSettings.relays().size() + " relays" : ", and no list"));
+
+    ListServer list = null;
+    AccessStore store = access;
+    BanList banned = bans;
+
+    // Who answers the list's access requests: the store, or, on an open relay, the ban list at once (AccessAnswers.java)
+    AccessAnswers answers = settings.open() ? AccessAnswers.open(open) : store;
 
     // The store's own thread: the owner's decisions about once a second, and its line of counts once a minute
     if (store != null) {
@@ -250,6 +253,27 @@ public final class Main {
     }
 
     return 0;
+  }
+
+  // A version 2 relay (CRYPTO.md), as the server runs it from its settings. approvals: who may come in at each A1 (the access store, or
+  // the open relay's ban list). log and whenFailed: where a password check that throws is written, and who is told (PasswordChecks.start).
+  // now: the time, in milliseconds since 1970.
+  //
+  // When the settings hold a password (its salt, rounds and hash: Settings.password; never the password itself), the relay asks every
+  // session for it before that session may host or join. The checks' own thread is started here and handed to the relay
+  // (PasswordChecks, SealedRelay.usePassword). It is a daemon, waiting for guesses, so it ends with the server.
+  static SealedRelay sealedRelay(Settings settings, Approvals approvals, Consumer<String> log, Runnable whenFailed, long now) {
+    SealedRelay relay = new SealedRelay(settings.controlPort(), settings.relayPorts(), settings.region(), settings.passKey(),
+        settings.staticKeys(), approvals, RandomBytes.secure(), new SecureRandom(), new RelayCore.Limits(), new SealedRelay.Limits(), now);
+    Settings.Password password = settings.password();
+
+    if (password != null) {
+      PasswordChecks checks = new PasswordChecks(password.salt(), password.iterations(), password.hash());
+      checks.start(log, whenFailed);
+      relay.usePassword(checks);
+    }
+
+    return relay;
   }
 
   // The access store's turns and the ban list's looks end, where there's one

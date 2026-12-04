@@ -162,6 +162,40 @@ public final class SealedRelayTest {
       byte[] message = channel.open(o.data(), now);
       return message == null ? null : Protocol.decode(message);
     }
+
+    // A 64-byte inner message as given, sealed, to the control port: for a type version 1's encode doesn't make (PASSWORD)
+    List<Out> sayRaw(SealedRelay relay, byte[] message, long now) {
+      return relay.receive(CONTROL, address, port, channel.seal(message, now), now);
+    }
+  }
+
+  private static final String RELAY_PASSWORD = "twelve chars plus";
+  private static final byte[] PASSWORD_SALT = bytes(16, 0x33);
+  private static final int PASSWORD_ROUNDS = 1000;   // quick, for the tests; a relay's are 100,000 or more
+
+  private static PasswordChecks passwordChecks() {
+    return new PasswordChecks(PASSWORD_SALT, PASSWORD_ROUNDS,
+        avpx.crypto.Pbkdf2.derive(RELAY_PASSWORD.toCharArray(), PASSWORD_SALT, PASSWORD_ROUNDS));
+  }
+
+  // A PASSWORD message (PROTOCOL.md section 2, type 16): AVPR, version 1, type 16, the guess from byte 8, zeros to 63
+  private static byte[] passwordMessage(String guess) {
+    byte[] m = new byte[Protocol.MESSAGE_BYTES];
+    System.arraycopy("AVPR".getBytes(StandardCharsets.US_ASCII), 0, m, 0, 4);
+    m[4] = 1;
+    m[5] = (byte) Type.PASSWORD;
+    System.arraycopy(guess.getBytes(StandardCharsets.US_ASCII), 0, m, 8, guess.length());
+    return m;
+  }
+
+  // Turns, until the checks have answered more guesses (right, or wrong) than before; at most 10 s
+  private static void settle(SealedRelay relay, long before) throws InterruptedException {
+    long until = System.currentTimeMillis() + 10000;
+
+    while (relay.counts.passwordsRight + relay.counts.refused[24] <= before && System.currentTimeMillis() < until) {
+      relay.tick(NOW);
+      Thread.sleep(5);
+    }
   }
 
   private static Player player(SealedRelay relay, String address, int port, int seed) {
@@ -926,6 +960,349 @@ public final class SealedRelayTest {
       Player back = new Player("10.0.0.75", 5001, handshakeAs(relay, "10.0.0.75", 5001, banned, 76, NOW));
       same(back.hear(back.say(relay, Message.of(Type.HOST_OPEN), NOW).get(0), NOW).type(), Type.HOST_OPENED,
           "a key taken off the list comes in again");
+    });
+
+    // ----- A relay that asks for a password (a server for friends only; CRYPTO.md section 7)
+
+    test("a password relay: HOST_OPEN before the password is dropped (25), the PASSWORD has no answer, and once checked right HOST_OPEN passes",
+        () -> {
+          SealedRelay relay = relay();
+          PasswordChecks checks = passwordChecks();
+          checks.start(line -> { }, () -> { });
+          relay.usePassword(checks);
+
+          try {
+            Player host = player(relay, "10.0.0.80", 5000, 80);
+            same(host.say(relay, Message.of(Type.HOST_OPEN), NOW).size(), 0, "HOST_OPEN before any password: no answer");
+            same(relay.counts.refused[25], 1L, "refusal 25");
+            same(host.sayRaw(relay, passwordMessage(RELAY_PASSWORD), NOW).size(), 0, "the PASSWORD itself is never answered");
+            same(host.say(relay, Message.of(Type.HOST_OPEN), NOW).size(), 0, "while it's being checked, HOST_OPEN is still dropped");
+            settle(relay, 0);
+            same(relay.counts.passwordsRight, 1L, "checked: right, at a turn");
+            List<Out> opened = host.say(relay, Message.of(Type.HOST_OPEN), NOW);
+            ok(opened.size() == 1 && host.hear(opened.get(0), NOW).type() == Type.HOST_OPENED, "and HOST_OPEN is answered now");
+          } finally {
+            checks.stop();
+          }
+        });
+
+    test("a password relay: a wrong password ends the session at the turn its check is taken (24), answering nothing", () -> {
+      SealedRelay relay = relay();
+      PasswordChecks checks = passwordChecks();
+      checks.start(line -> { }, () -> { });
+      relay.usePassword(checks);
+
+      try {
+        Player host = player(relay, "10.0.0.81", 5000, 81);
+        same(host.sayRaw(relay, passwordMessage("twelve chars plut"), NOW).size(), 0, "no answer");
+        settle(relay, 0);
+        same(relay.counts.refused[24], 1L, "refusal 24, the wrong password");
+        long before = relay.counts.noSession;
+        same(host.say(relay, Message.of(Type.HOST_OPEN), NOW).size(), 0, "its session is gone");
+        same(relay.counts.noSession, before + 1, "counted as a message with no session, as for any session ended");
+      } finally {
+        checks.stop();
+      }
+    });
+
+    test("a password relay: a joiner's JOIN before its password is dropped (25) too; once right, it joins", () -> {
+      SealedRelay relay = relay();
+      PasswordChecks checks = passwordChecks();
+      checks.start(line -> { }, () -> { });
+      relay.usePassword(checks);
+
+      try {
+        Player host = player(relay, "10.0.0.82", 5000, 82);
+        host.sayRaw(relay, passwordMessage(RELAY_PASSWORD), NOW);
+        settle(relay, 0);
+        Message opened = host.hear(host.say(relay, Message.of(Type.HOST_OPEN), NOW).get(0), NOW);
+        Player joiner = player(relay, "10.0.0.83", 6000, 83);
+        same(joiner.say(relay, Message.of(Type.JOIN).code(opened.code()), NOW).size(), 0, "JOIN before any password: no answer");
+        same(relay.counts.refused[25], 1L, "refusal 25");
+        joiner.sayRaw(relay, passwordMessage(RELAY_PASSWORD), NOW);
+        settle(relay, 1);
+        List<Out> joined = joiner.say(relay, Message.of(Type.JOIN).code(opened.code()), NOW);
+        ok(joined.size() == 1 && joiner.hear(joined.get(0), NOW).type() == Type.JOIN_PORT, "JOIN_PORT once the password is right");
+      } finally {
+        checks.stop();
+      }
+    });
+
+    test("a PASSWORD the relay won't take is dropped (27): malformed, a second in one session, on a joiner's port, or to a relay with none",
+        () -> {
+          SealedRelay none = relay();
+          Player anyone = player(none, "10.0.0.84", 5000, 84);
+          same(anyone.sayRaw(none, passwordMessage(RELAY_PASSWORD), NOW).size(), 0, "a relay with no password: dropped");
+          same(none.counts.refused[27], 1L, "refusal 27");
+          ok(anyone.say(none, Message.of(Type.HOST_OPEN), NOW).size() == 1, "and a relay with no password asks for none: HOST_OPEN as ever");
+
+          SealedRelay relay = relay();
+          PasswordChecks checks = passwordChecks();
+          relay.usePassword(checks);
+          Player host = player(relay, "10.0.0.85", 5000, 85);
+          byte[] tab = passwordMessage(RELAY_PASSWORD);
+          tab[10] = 9;
+          same(host.sayRaw(relay, tab, NOW).size(), 0, "a guess with a tab in it: not a PASSWORD message");
+          same(relay.counts.refused[27], 1L, "refusal 27");
+          host.sayRaw(relay, passwordMessage(RELAY_PASSWORD), NOW);
+          same(checks.waiting(), 1, "a well-formed one is handed to the checks");
+          host.sayRaw(relay, passwordMessage(RELAY_PASSWORD), NOW);
+          same(relay.counts.refused[27], 2L, "a second in the same session: refusal 27");
+          same(checks.waiting(), 1, "and it isn't checked: one guess a session");
+          long before = relay.counts.refused[27] + relay.counts.refused[19];
+          same(relay.receive(PORTS[0], host.address(), 5001, host.channel().seal(passwordMessage(RELAY_PASSWORD), NOW), NOW).size(), 0,
+              "one sent to a joiner's port: no answer");
+          same(relay.counts.refused[27] + relay.counts.refused[19], before + 1, "refused there (27, or 19, a joiner's port's own)");
+          same(checks.waiting(), 1, "and not checked");
+        });
+
+    test("a password relay's limits (26, the session ended): 3 guesses a minute from one address, 3 from one key, and the checks' queue",
+        () -> {
+          SealedRelay relay = relay();
+          PasswordChecks checks = passwordChecks();   // not started: guesses wait, so the limits alone decide
+          relay.usePassword(checks);
+
+          for (int i = 0; i < 3; i++) {
+            player(relay, "10.0.0.86", 5000 + i, 860 + i).sayRaw(relay, passwordMessage(RELAY_PASSWORD), NOW);
+          }
+
+          same(checks.waiting(), 3, "three from one address: all taken");
+          Player fourth = player(relay, "10.0.0.86", 5003, 863);
+          fourth.sayRaw(relay, passwordMessage(RELAY_PASSWORD), NOW);
+          same(relay.counts.refused[26], 1L, "the fourth from that address in the minute: refusal 26");
+          same(fourth.say(relay, Message.of(Type.HOST_OPEN), NOW).size(), 0, "and its session is ended");
+
+          SealedRelay byKey = relay();
+          PasswordChecks keyChecks = passwordChecks();
+          byKey.usePassword(keyChecks);
+
+          for (int i = 0; i < 3; i++) {
+            new Player("10.0.1." + i, 5000, handshakeAs(byKey, "10.0.1." + i, 5000, identity(870), 870 + i, NOW)).sayRaw(byKey, passwordMessage(RELAY_PASSWORD),
+                NOW);
+          }
+
+          same(keyChecks.waiting(), 3, "one key from three addresses: three taken");
+          new Player("10.0.1.9", 5000, handshakeAs(byKey, "10.0.1.9", 5000, identity(870), 879, NOW)).sayRaw(byKey, passwordMessage(RELAY_PASSWORD), NOW);
+          same(byKey.counts.refused[26], 1L, "the same key's fourth, from yet another address: refusal 26");
+
+          SealedRelay.Limits roomy = new SealedRelay.Limits();
+          roomy.guessBurst = 100;
+          roomy.keyGuessBurst = 100;
+          roomy.everyoneGuessBurst = 100;
+          SealedRelay queued = relay(roomy, new RelayCore.Limits());
+          PasswordChecks queue = passwordChecks();
+          queued.usePassword(queue);
+
+          for (int i = 0; i < PasswordChecks.MOST_WAITING; i++) {
+            player(queued, "10.0.2." + i, 5000, 880 + i).sayRaw(queued, passwordMessage(RELAY_PASSWORD), NOW);
+          }
+
+          same(queue.waiting(), PasswordChecks.MOST_WAITING, "eight waiting: all taken");
+          player(queued, "10.0.2.9", 5000, 889).sayRaw(queued, passwordMessage(RELAY_PASSWORD), NOW);
+          same(queued.counts.refused[26], 1L, "a ninth while eight wait: refusal 26");
+        });
+
+    test("a password relay's limit on one network (an IPv4 /24): twelve wrong guesses a minute, each from its own address and key, "
+        + "then the next from that /24 is refused (26), naming nobody; right ones are given back; another network still guesses", () -> {
+      Alias alias = new Alias(bytes(32, 0x6c));
+      SealedRelay.Limits roomy = new SealedRelay.Limits();
+      roomy.everyoneGuessBurst = 100;
+      SealedRelay relay = new SealedRelay(CONTROL, PORTS, REGION, PASS_KEY, KEYS, new OpenApprovals(alias), SeededRandom.of(5),
+          ScriptedRandom.seeded(6), new RelayCore.Limits(), roomy, NOW);
+      PasswordChecks checks = passwordChecks();
+      checks.start(line -> { }, () -> { });
+      relay.usePassword(checks);
+
+      try {
+        for (int i = 0; i < 13; i++) {
+          new Player("10.0.13." + i, 5000, handshakeAs(relay, "10.0.13." + i, 5000, stranger(1000 + i), 1000 + i, NOW))
+              .sayRaw(relay, passwordMessage(RELAY_PASSWORD), NOW);
+          settle(relay, i);
+        }
+
+        same(relay.counts.passwordsRight, 13L, "thirteen right ones from one /24, each its own address and key: all in, each given back");
+
+        for (int i = 0; i < 12; i++) {
+          new Player("10.0.14." + i, 5000, handshakeAs(relay, "10.0.14." + i, 5000, stranger(1100 + i), 1100 + i, NOW))
+              .sayRaw(relay, passwordMessage("twelve chars plut"), NOW);
+          settle(relay, 13 + i);
+        }
+
+        same(relay.counts.refused[24], 12L, "twelve wrong ones from another /24, each its own address and key: each checked");
+        Identity thirteenth = stranger(1112);
+        new Player("10.0.14.12", 5000, handshakeAs(relay, "10.0.14.12", 5000, thirteenth, 1112, NOW)).sayRaw(relay,
+            passwordMessage(RELAY_PASSWORD), NOW);
+        same(relay.counts.refused[26], 1L, "the thirteenth from that /24, from its own address and key: refusal 26");
+        same(relay.counts.tripped[SealedRelay.Cap.GUESSES_PER_NETWORK.ordinal()], 1L, "counted as the network's limit");
+        String id = Identity.idHex(thirteenth.p384Public(), thirteenth.kemPublic());
+        ok(relay.tick(NOW).stream().noneMatch(line -> line.contains(alias.of(id))), "and nobody is named for it");
+        new Player("10.0.15.1", 5000, handshakeAs(relay, "10.0.15.1", 5000, stranger(1120), 1120, NOW)).sayRaw(relay,
+            passwordMessage(RELAY_PASSWORD), NOW);
+        same(relay.counts.refused[26], 1L, "another network still guesses");
+      } finally {
+        checks.stop();
+      }
+    });
+
+    test("a password relay's limit on everyone: past the burst, a guess from a new address and key is refused too (26)", () -> {
+      SealedRelay.Limits tight = new SealedRelay.Limits();
+      tight.everyoneGuessBurst = 2;
+      tight.everyoneGuessRate = 0.001;
+      SealedRelay relay = relay(tight, new RelayCore.Limits());
+      PasswordChecks checks = passwordChecks();
+      relay.usePassword(checks);
+
+      for (int i = 0; i < 2; i++) {
+        player(relay, "10.0.3." + i, 5000, 890 + i).sayRaw(relay, passwordMessage(RELAY_PASSWORD), NOW);
+      }
+
+      same(checks.waiting(), 2, "two: the burst");
+      player(relay, "10.0.3.9", 5000, 899).sayRaw(relay, passwordMessage(RELAY_PASSWORD), NOW);
+      same(relay.counts.refused[26], 1L, "a third, from its own address and key: refusal 26, everyone's limit");
+    });
+
+    test("a guess over a limit (26) is counted by its limit's name; only a key over its own limit is named, by its alias, never one over "
+        + "an address's or everyone's, which a fair friend can meet (tripped)", () -> {
+      Alias alias = new Alias(bytes(32, 0x6c));
+      SealedRelay.Limits roomy = new SealedRelay.Limits();
+      roomy.everyoneGuessBurst = 100;
+      SealedRelay relay = new SealedRelay(CONTROL, PORTS, REGION, PASS_KEY, KEYS, new OpenApprovals(alias), SeededRandom.of(5),
+          ScriptedRandom.seeded(6), new RelayCore.Limits(), roomy, NOW);
+      relay.usePassword(passwordChecks());   // not started: guesses wait, so the limits alone decide
+
+      // One key from four addresses: its fourth is over the key's own limit
+      Identity guesser = stranger(950);
+
+      for (int i = 0; i < 4; i++) {
+        new Player("10.0.8." + i, 5000, handshakeAs(relay, "10.0.8." + i, 5000, guesser, 950 + i, NOW)).sayRaw(relay,
+            passwordMessage(RELAY_PASSWORD), NOW);
+      }
+
+      same(relay.counts.tripped[SealedRelay.Cap.GUESSES_PER_KEY.ordinal()], 1L, "the key's fourth: its own limit held");
+      String guesserId = Identity.idHex(guesser.p384Public(), guesser.kemPublic());
+      List<String> lines = relay.tick(NOW);
+      ok(lines.stream().anyMatch(line -> line.contains(alias.of(guesserId))), "and it is named, by its alias: " + lines);
+      ok(lines.stream().noneMatch(line -> line.contains(guesserId.substring(0, 32))), "never by its id");
+
+      // Three keys from one address spend its limit; a fourth key from it is refused, counted, and not named. On a relay of its own, so the
+      // checks' queue (PasswordChecks.MOST_WAITING, 4) holds this part's three waiting guesses and not the part above's too (modified
+      // 2026-12-03: the queue went from 8 to 4)
+      SealedRelay byAddress = new SealedRelay(CONTROL, PORTS, REGION, PASS_KEY, KEYS, new OpenApprovals(alias), SeededRandom.of(5),
+          ScriptedRandom.seeded(6), new RelayCore.Limits(), roomy, NOW);
+      byAddress.usePassword(passwordChecks());
+
+      for (int i = 0; i < 3; i++) {
+        new Player("10.0.9.1", 5000 + i, handshakeAs(byAddress, "10.0.9.1", 5000 + i, stranger(960 + i), 960 + i, NOW)).sayRaw(byAddress,
+            passwordMessage(RELAY_PASSWORD), NOW);
+      }
+
+      Identity friend = stranger(963);
+      new Player("10.0.9.1", 5003, handshakeAs(byAddress, "10.0.9.1", 5003, friend, 963, NOW)).sayRaw(byAddress,
+          passwordMessage(RELAY_PASSWORD), NOW);
+      same(byAddress.counts.tripped[SealedRelay.Cap.GUESSES_PER_ADDRESS.ordinal()], 1L, "the address's fourth: its limit held");
+      String friendId = Identity.idHex(friend.p384Public(), friend.kemPublic());
+      ok(byAddress.tick(NOW).stream().noneMatch(line -> line.contains(alias.of(friendId))), "and the key that met it isn't named");
+
+      // Everyone's limit: the second guess, from its own address and key, is refused, counted, and not named
+      SealedRelay.Limits tight = new SealedRelay.Limits();
+      tight.everyoneGuessBurst = 1;
+      tight.everyoneGuessRate = 0.001;
+      SealedRelay capped = new SealedRelay(CONTROL, PORTS, REGION, PASS_KEY, KEYS, new OpenApprovals(alias), SeededRandom.of(5),
+          ScriptedRandom.seeded(6), new RelayCore.Limits(), tight, NOW);
+      capped.usePassword(passwordChecks());
+      new Player("10.0.10.1", 5000, handshakeAs(capped, "10.0.10.1", 5000, stranger(970), 970, NOW)).sayRaw(capped,
+          passwordMessage(RELAY_PASSWORD), NOW);
+      Identity late = stranger(971);
+      new Player("10.0.10.2", 5000, handshakeAs(capped, "10.0.10.2", 5000, late, 971, NOW)).sayRaw(capped, passwordMessage(RELAY_PASSWORD),
+          NOW);
+      same(capped.counts.tripped[SealedRelay.Cap.GUESSES_FROM_EVERYONE.ordinal()], 1L, "everyone's limit held");
+      String lateId = Identity.idHex(late.p384Public(), late.kemPublic());
+      ok(capped.tick(NOW).stream().noneMatch(line -> line.contains(alias.of(lateId))), "and the key that met it isn't named");
+      same(relay.counts.refused[26] + byAddress.counts.refused[26] + capped.counts.refused[26], 3L, "each still refusal 26, its session ended");
+    });
+
+    // The limits on one address and one key are for guessing, so a RIGHT password gives its guess back to both, once
+    // its check says so; only wrong guesses spend them. Everyone's limit and the checks' queue still count every guess (the CPU)
+    test("a RIGHT password gives its address's guess back: four friends behind one address all come in within the minute; three "
+        + "WRONG ones from an address spend its three, and a fourth from it is refused (26)", () -> {
+      SealedRelay.Limits roomy = new SealedRelay.Limits();
+      roomy.everyoneGuessBurst = 100;
+      SealedRelay relay = relay(roomy, new RelayCore.Limits());
+      PasswordChecks checks = passwordChecks();
+      checks.start(line -> { }, () -> { });
+      relay.usePassword(checks);
+
+      try {
+        for (int i = 0; i < 4; i++) {
+          player(relay, "10.0.4.1", 5000 + i, 900 + i).sayRaw(relay, passwordMessage(RELAY_PASSWORD), NOW);
+          settle(relay, i);
+        }
+
+        same(relay.counts.passwordsRight, 4L, "four friends behind one address, one after another: all four right, all in");
+        same(relay.counts.refused[26], 0L, "none of them over a limit");
+
+        for (int i = 0; i < 3; i++) {
+          player(relay, "10.0.4.2", 5000 + i, 910 + i).sayRaw(relay, passwordMessage("twelve chars plut"), NOW);
+          settle(relay, 4 + i);
+        }
+
+        same(relay.counts.refused[24], 3L, "three wrong ones from another address: each checked, each session ended");
+        player(relay, "10.0.4.2", 5003, 913).sayRaw(relay, passwordMessage(RELAY_PASSWORD), NOW);
+        same(relay.counts.refused[26], 1L, "a fourth from that address in the minute, even a right one: refusal 26, the wrong ones spent it");
+      } finally {
+        checks.stop();
+      }
+    });
+
+    test("a RIGHT password gives its key's guess back too, wherever it comes from; and every guess, right or wrong, still spends "
+        + "everyone's limit (26 past it)", () -> {
+      SealedRelay.Limits roomy = new SealedRelay.Limits();
+      roomy.everyoneGuessBurst = 100;
+      SealedRelay relay = relay(roomy, new RelayCore.Limits());
+      PasswordChecks checks = passwordChecks();
+      checks.start(line -> { }, () -> { });
+      relay.usePassword(checks);
+
+      SealedRelay.Limits tight = new SealedRelay.Limits();
+      tight.everyoneGuessBurst = 2;
+      tight.everyoneGuessRate = 0.001;
+      SealedRelay capped = relay(tight, new RelayCore.Limits());
+      PasswordChecks cappedChecks = passwordChecks();
+      cappedChecks.start(line -> { }, () -> { });
+      capped.usePassword(cappedChecks);
+
+      try {
+        for (int i = 0; i < 4; i++) {
+          new Player("10.0.5." + i, 5000, handshakeAs(relay, "10.0.5." + i, 5000, identity(920), 920 + i, NOW))
+              .sayRaw(relay, passwordMessage(RELAY_PASSWORD), NOW);
+          settle(relay, i);
+        }
+
+        same(relay.counts.passwordsRight, 4L, "one key, right four times from four addresses: all four in");
+
+        for (int i = 0; i < 3; i++) {
+          new Player("10.0.6." + i, 5000, handshakeAs(relay, "10.0.6." + i, 5000, identity(920), 930 + i, NOW))
+              .sayRaw(relay, passwordMessage("twelve chars plut"), NOW);
+          settle(relay, 4 + i);
+        }
+
+        same(relay.counts.refused[24], 3L, "the same key wrong three times: each checked");
+        new Player("10.0.6.9", 5000, handshakeAs(relay, "10.0.6.9", 5000, identity(920), 939, NOW))
+            .sayRaw(relay, passwordMessage(RELAY_PASSWORD), NOW);
+        same(relay.counts.refused[26], 1L, "its fourth in the minute, from yet another address: refusal 26");
+
+        for (int i = 0; i < 2; i++) {
+          player(capped, "10.0.7." + i, 5000, 940 + i).sayRaw(capped, passwordMessage(RELAY_PASSWORD), NOW);
+          settle(capped, i);
+        }
+
+        same(capped.counts.passwordsRight, 2L, "two right ones: everyone's burst");
+        player(capped, "10.0.7.9", 5000, 949).sayRaw(capped, passwordMessage(RELAY_PASSWORD), NOW);
+        same(capped.counts.refused[26], 1L, "a third, right, from its own address and key: refusal 26, everyone's limit gives nothing back");
+      } finally {
+        checks.stop();
+        cappedChecks.stop();
+      }
     });
   }
 }

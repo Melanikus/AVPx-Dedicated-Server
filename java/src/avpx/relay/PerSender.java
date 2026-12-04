@@ -87,6 +87,23 @@ public final class PerSender {
     return bucket.take(now, amount);
   }
 
+  // Gives one back to this sender's own bucket (TokenBucket.giveBack), at now. A sender it no longer remembers (forgotten, or heard from
+  // under an older secret) starts full anyway, so gets nothing; nor is one remembered for it.
+  public void giveBack(String address, long now) {
+    String key = hasher.keyOf(address, now);
+
+    // Its buckets were made under an older secret: the next allows forgets them all
+    if (generation != hasher.generation()) {
+      return;
+    }
+
+    TokenBucket bucket = buckets.get(key);
+
+    if (bucket != null) {
+      bucket.giveBack(1);
+    }
+  }
+
   // How many senders it remembers now
   public int size() {
     return buckets.size();
